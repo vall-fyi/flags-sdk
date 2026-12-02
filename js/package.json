@@ -1,0 +1,16 @@
+{
+  "name": "@vall.fyi/flags",
+  "version": "0.2.0",
+  "description": "vAll Flags SDK: local evaluation of feature flags and remote config, pushed updates, no dependencies. Includes the vall-flags CLI.",
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": { ".": { "types": "./index.d.ts", "default": "./index.js" } },
+  "bin": { "vall-flags": "cli.mjs" },
+  "files": ["index.js", "index.d.ts", "cli.mjs"],
+  "engines": { "node": ">=18" },
+  "homepage": "https://flags.vall.fyi/docs",
+  "repository": { "type": "git", "url": "git+https://github.com/vall-fyi/flags-sdk.git", "directory": "js" },
+  "author": "vAll (https://vall.fyi)",
+  "license": "MIT"
+}

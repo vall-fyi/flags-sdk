@@ -1,0 +1,368 @@
+{
+ "flags": {
+  "new-checkout": {
+   "key": "new-checkout",
+   "type": "boolean",
+   "on": true,
+   "value": true,
+   "default": false,
+   "rollout": 10,
+   "rolloutBy": "userId",
+   "rules": [
+    {
+     "conditions": [
+      {
+       "attr": "plan",
+       "op": "in",
+       "values": [
+        "pro",
+        "team"
+       ]
+      },
+      {
+       "attr": "country",
+       "op": "not_in",
+       "values": [
+        "DE"
+       ]
+      }
+     ],
+     "serve": true
+    },
+    {
+     "conditions": [
+      {
+       "attr": "email",
+       "op": "ends_with",
+       "values": [
+        "@bad.io"
+       ]
+      }
+     ],
+     "serve": false
+    },
+    {
+     "conditions": [
+      {
+       "attr": "age",
+       "op": "gt",
+       "values": [
+        "17"
+       ]
+      },
+      {
+       "attr": "age",
+       "op": "lt",
+       "values": [
+        "30"
+       ]
+      }
+     ],
+     "serve": true
+    },
+    {
+     "conditions": [
+      {
+       "attr": "path",
+       "op": "starts_with",
+       "values": [
+        "/beta"
+       ]
+      },
+      {
+       "attr": "ua",
+       "op": "contains",
+       "values": [
+        "Mobile"
+       ]
+      }
+     ],
+     "serve": true
+    }
+   ]
+  },
+  "checkout-config": {
+   "key": "checkout-config",
+   "type": "json",
+   "on": true,
+   "value": {
+    "trialDays": 30
+   },
+   "default": {
+    "trialDays": 14
+   },
+   "rollout": 50,
+   "rolloutBy": "orgId",
+   "rules": []
+  },
+  "button-color": {
+   "key": "button-color",
+   "type": "string",
+   "on": false,
+   "value": "green",
+   "default": "blue",
+   "rollout": 100,
+   "rules": []
+  },
+  "trial-days": {
+   "key": "trial-days",
+   "type": "number",
+   "on": true,
+   "value": 30,
+   "default": 14,
+   "rollout": 100,
+   "rules": [
+    {
+     "conditions": [
+      {
+       "attr": "beta",
+       "op": "in",
+       "values": [
+        "true"
+       ]
+      }
+     ],
+     "serve": 60
+    }
+   ]
+  }
+ },
+ "cases": [
+  {
+   "flag": "new-checkout",
+   "ctx": {
+    "plan": "pro",
+    "country": "FR",
+    "userId": "u1"
+   },
+   "expect": {
+    "value": true,
+    "reason": "rule",
+    "rule": 0
+   }
+  },
+  {
+   "flag": "new-checkout",
+   "ctx": {
+    "plan": "pro",
+    "country": "DE",
+    "userId": "u1"
+   },
+   "expect": {
+    "value": false,
+    "reason": "rollout_out"
+   }
+  },
+  {
+   "flag": "new-checkout",
+   "ctx": {
+    "plan": "pro",
+    "userId": "u1"
+   },
+   "expect": {
+    "value": false,
+    "reason": "rollout_out"
+   }
+  },
+  {
+   "flag": "new-checkout",
+   "ctx": {
+    "email": "x@bad.io"
+   },
+   "expect": {
+    "value": false,
+    "reason": "rule",
+    "rule": 1
+   }
+  },
+  {
+   "flag": "new-checkout",
+   "ctx": {
+    "age": 18
+   },
+   "expect": {
+    "value": true,
+    "reason": "rule",
+    "rule": 2
+   }
+  },
+  {
+   "flag": "new-checkout",
+   "ctx": {
+    "age": 30
+   },
+   "expect": {
+    "value": false,
+    "reason": "rollout_out"
+   }
+  },
+  {
+   "flag": "new-checkout",
+   "ctx": {
+    "age": ""
+   },
+   "expect": {
+    "value": false,
+    "reason": "rollout_out"
+   }
+  },
+  {
+   "flag": "new-checkout",
+   "ctx": {
+    "path": "/beta/x",
+    "ua": "Mobile Safari"
+   },
+   "expect": {
+    "value": true,
+    "reason": "rule",
+    "rule": 3
+   }
+  },
+  {
+   "flag": "new-checkout",
+   "ctx": {
+    "path": "/beta/x"
+   },
+   "expect": {
+    "value": false,
+    "reason": "rollout_out"
+   }
+  },
+  {
+   "flag": "new-checkout",
+   "ctx": {},
+   "expect": {
+    "value": false,
+    "reason": "rollout_out"
+   }
+  },
+  {
+   "flag": "new-checkout",
+   "ctx": {
+    "userId": ""
+   },
+   "expect": {
+    "value": false,
+    "reason": "rollout_out"
+   }
+  },
+  {
+   "flag": "checkout-config",
+   "ctx": {
+    "userId": "a",
+    "orgId": "org_1"
+   },
+   "expect": {
+    "value": {
+     "trialDays": 14
+    },
+    "reason": "rollout_out"
+   }
+  },
+  {
+   "flag": "checkout-config",
+   "ctx": {
+    "userId": "a",
+    "orgId": "org_2"
+   },
+   "expect": {
+    "value": {
+     "trialDays": 30
+    },
+    "reason": "rollout_in"
+   }
+  },
+  {
+   "flag": "checkout-config",
+   "ctx": {
+    "userId": "a"
+   },
+   "expect": {
+    "value": {
+     "trialDays": 14
+    },
+    "reason": "rollout_out"
+   }
+  },
+  {
+   "flag": "button-color",
+   "ctx": {
+    "userId": "a"
+   },
+   "expect": {
+    "value": "blue",
+    "reason": "off"
+   }
+  },
+  {
+   "flag": "trial-days",
+   "ctx": {
+    "beta": true
+   },
+   "expect": {
+    "value": 60,
+    "reason": "rule",
+    "rule": 0
+   }
+  },
+  {
+   "flag": "trial-days",
+   "ctx": {
+    "beta": "false"
+   },
+   "expect": {
+    "value": 30,
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "nope",
+   "ctx": {},
+   "expect": {
+    "reason": "missing"
+   }
+  }
+ ],
+ "buckets": [
+  {
+   "key": "new-checkout",
+   "id": "u1",
+   "expect": 76
+  },
+  {
+   "key": "new-checkout",
+   "id": "user-42",
+   "expect": 26
+  },
+  {
+   "key": "new-checkout",
+   "id": "ünïcødé",
+   "expect": 13
+  },
+  {
+   "key": "new-checkout",
+   "id": "😀-emoji",
+   "expect": 56
+  },
+  {
+   "key": "new-checkout",
+   "id": "",
+   "expect": 10
+  },
+  {
+   "key": "new-checkout",
+   "id": "a:b",
+   "expect": 97
+  },
+  {
+   "key": "new-checkout",
+   "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "expect": 98
+  }
+ ],
+ "rollout": {
+  "flag": "new-checkout",
+  "n": 1000,
+  "expect": 107
+ }
+}
