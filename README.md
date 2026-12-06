@@ -1,6 +1,6 @@
 # vAll Flags SDKs
 
-Client SDKs and CLI for [vAll Flags](https://flags.vall.fyi): feature flags and remote config.
+Client SDKs for [vAll Flags](https://flags.vall.fyi): feature flags and remote config.
 
 The SDKs download an environment's ruleset once, get a push (server-sent events) when it changes, and poll every
 30 seconds as a fallback (ETag, so unchanged costs nothing). Every check is evaluated **locally in memory**: no network
@@ -9,7 +9,7 @@ before the first one arrives they return your fallback. No dependencies in any l
 
 | Dir | What | Package |
 |---|---|---|
-| [`js/`](js) | JavaScript/TypeScript SDK + `vall-flags` CLI (Node 18+, Bun, Deno, workers) | `@vall.fyi/flags` |
+| [`js/`](js) | JavaScript/TypeScript SDK (Node 18+, Bun, Deno, workers) | `@vall.fyi/flags` |
 | [`go/`](go) | Go SDK, standard library only | `github.com/vall-fyi/flags-sdk/go` |
 | [`python/`](python) | Python SDK, standard library only (3.8+) | `vall_flags.py` |
 
@@ -75,16 +75,13 @@ if flags.bool("new-checkout", {"userId": user.id, "plan": user.plan}):
 
 ## CLI
 
-Comes with the npm package (`npx vall-flags …`), or as one file:
-`curl -o vall-flags https://flags.vall.fyi/cli/flags.mjs && chmod +x vall-flags`. Needs a read-and-write key for changes.
+The CLI is `vall flags` in the [vAll CLI](https://vall.fyi/docs/flags/cli) (`npm i -g @vall.fyi/cli`); this package
+no longer ships a `vall-flags` bin.
 
 ```sh
-export VALL_FLAGS_TOKEN=vk_live_… VALL_FLAGS_PROJECT=web-shop
-vall-flags list
-vall-flags set new-checkout on --env prod --note "launch"
-vall-flags set new-checkout --rollout 25 --env prod
-vall-flags eval new-checkout --env prod -c userId=u_42 -c plan=pro
-vall-flags create button-color --type string --default blue
+vall login                         # or VALL_FLAGS_API_KEY=vk_live_… (read and write for changes)
+vall flags list -p web-shop
+vall flags set new-checkout on -p web-shop --env prod --note "launch"
 ```
 
 Full docs: [flags.vall.fyi/docs](https://flags.vall.fyi/docs).
