@@ -3,7 +3,7 @@
 Download: curl -o vall_flags.py https://flags.vall.fyi/sdk/flags.py
 
     import os, vall_flags
-    flags = vall_flags.Flags(key=os.environ["VALL_FLAGS_KEY"], project="shop", env="prod")
+    flags = vall_flags.Flags(key=os.environ["VALL_FLAGS_API_KEY"], project="shop", env="prod")
     if flags.bool("new-checkout", {"userId": "u_42", "plan": "pro"}):
         ...
 
@@ -14,7 +14,9 @@ as the JS SDK (https://flags.vall.fyi/sdk.js) and the server.
 import json
 import logging
 import math
+import re
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -62,6 +64,90 @@ def _lt(a, v):
     return x is not None and y is not None and x < y
 
 
+_SEM = re.compile(r"^v?(\d{1,9})(?:\.(\d{1,9}))?(?:\.(\d{1,9}))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$", re.ASCII)
+_TIME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})?)?$", re.ASCII)
+_RX = {}
+
+
+def semver(s):
+    """Semantic version "1.2.3", "v1.2", "1.2.3-beta.1" (build metadata ignored) -> (major, minor, patch, pre) or None."""
+    m = _SEM.match(s.strip())
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2) or 0), int(m.group(3) or 0), m.group(4).split(".") if m.group(4) else [])
+
+
+def semver_cmp(a, b):
+    """-1, 0 or 1 by semver precedence (a prerelease sorts before its release)."""
+    for i in range(3):
+        if a[i] != b[i]:
+            return -1 if a[i] < b[i] else 1
+    x, y = a[3], b[3]
+    if not x or not y:
+        return 0 if len(x) == len(y) else (-1 if x else 1)
+    for p, q in zip(x, y):
+        pd, qd = p.isascii() and p.isdigit(), q.isascii() and q.isdigit()
+        if pd and qd:
+            if float(p) != float(q):
+                return -1 if float(p) < float(q) else 1
+        elif pd != qd:
+            return -1 if pd else 1
+        elif p != q:
+            return -1 if p < q else 1
+    return 0 if len(x) == len(y) else (-1 if len(x) < len(y) else 1)
+
+
+def _days(y, m, d):
+    """Days since 1970-01-01 (an out-of-range day rolls over, as JavaScript's Date.UTC does)."""
+    if m <= 2:
+        y -= 1
+    era = y // 400
+    yoe = y - era * 400
+    doy = (153 * ((m + 9) % 12) + 2) // 5 + d - 1
+    return era * 146097 + yoe * 365 + yoe // 4 - yoe // 100 + doy - 719468
+
+
+def when(s):
+    """A time: epoch milliseconds (digits) or ISO "2026-12-24", "2026-12-24T09:00", "...:30.5Z", "...+01:00" (no zone = UTC) -> ms or None."""
+    s = s.strip()
+    if s.isascii() and s.isdigit() and len(s) <= 15:
+        return int(s)
+    m = _TIME.match(s)
+    if not m:
+        return None
+    y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    h, mi, se = int(m.group(4) or 0), int(m.group(5) or 0), int(m.group(6) or 0)
+    if y < 1000 or not 1 <= mo <= 12 or not 1 <= d <= 31 or h > 23 or mi > 59 or se > 59:
+        return None
+    ms = int((m.group(7) + "00")[:3]) if m.group(7) else 0
+    z, off = m.group(8), 0
+    if z and z != "Z":
+        off = (int(z[1:3]) * 60 + int(z[4:])) * 60000 * (-1 if z[0] == "-" else 1)
+    return (_days(y, mo, 1) + d - 1) * 86400000 + h * 3600000 + mi * 60000 + se * 1000 + ms - off
+
+
+def _rx(p):
+    """Compiled once (None if invalid). The server refuses lookaround and backreferences, so JS, Go and Python agree."""
+    if p not in _RX:
+        if len(_RX) > 500:
+            _RX.clear()
+        try:
+            _RX[p] = re.compile(p, re.ASCII)
+        except re.error:
+            _RX[p] = None
+    return _RX[p]
+
+
+def _sv(a, v, f):
+    x, y = semver(a), semver(v[0]) if v else None
+    return x is not None and y is not None and f(semver_cmp(x, y))
+
+
+def _tm(a, v, f):
+    x, y = when(a), when(v[0]) if v else None
+    return x is not None and y is not None and f(x - y)
+
+
 OPS = {
     "in": lambda a, v: a in v,
     "not_in": lambda a, v: a not in v,
@@ -70,6 +156,12 @@ OPS = {
     "ends_with": lambda a, v: any(a.endswith(x) for x in v),
     "gt": _gt,
     "lt": _lt,
+    "matches": lambda a, v: any(_rx(x) is not None and _rx(x).search(a) is not None for x in v),
+    "semver_eq": lambda a, v: semver(a) is not None and any(semver(y) is not None and semver_cmp(semver(a), semver(y)) == 0 for y in v),
+    "semver_gt": lambda a, v: _sv(a, v, lambda d: d > 0),
+    "semver_lt": lambda a, v: _sv(a, v, lambda d: d < 0),
+    "before": lambda a, v: _tm(a, v, lambda d: d < 0),
+    "after": lambda a, v: _tm(a, v, lambda d: d > 0),
 }
 
 
@@ -79,17 +171,51 @@ def _match(c, ctx):
     return a is not None and op is not None and bool(op(_str(a), c["values"]))
 
 
-def evaluate(f, ctx=None):
-    """Evaluate one flag: off -> default; the first rule whose conditions all match -> its value; else the rollout
-    percentage of ids (ctx[rolloutBy], default userId) -> value, the rest -> default. Returns {"value", "reason"[, "rule"]}."""
-    ctx = ctx or {}
+def _pick(split, key, ctx, by):
+    """Weighted split [{value, weight}] (whole percents, sum 100) -> index by the bucket of ctx[by]; a missing id gets the first."""
+    id = ctx.get(by or "userId")
+    if id is None or _str(id) == "":
+        return 0
+    b, n = bucket(key, _str(id)), 0
+    for i, v in enumerate(split):
+        n += v["weight"]
+        if b < n:
+            return i
+    return len(split) - 1
+
+
+def _scalar(a, b):
+    """Prerequisite values compare like JavaScript's ===: true is not 1."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return isinstance(a, bool) and isinstance(b, bool) and a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b
+    return isinstance(a, str) and isinstance(b, str) and a == b
+
+
+def evaluate(f, ctx=None, flags=None, _depth=0):
+    """Evaluate one flag of a ruleset (flags = the ruleset's flags, for prerequisites): off -> default; a prerequisite flag
+    that is off or doesn't serve the required value -> default; the first rule whose conditions all match -> its value (or
+    one of its split's values); else the flag's split, or the rollout percentage of ids (ctx[rolloutBy], default userId) ->
+    value, the rest -> default. Returns {"value", "reason"[, "rule"][, "split"][, "prerequisite"]}."""
+    ctx, flags = ctx or {}, flags or {}
     if not f:
         return {"value": None, "reason": "missing"}
     if not f["on"]:
         return {"value": f["default"], "reason": "off"}
+    for p in f.get("prereqs") or []:
+        r = evaluate(flags.get(p["flag"]), ctx, flags, _depth + 1) if _depth < 10 else {"reason": "missing"}
+        if r["reason"] in ("missing", "off", "prerequisite") or not _scalar(r.get("value"), p["value"]):
+            return {"value": f["default"], "reason": "prerequisite", "prerequisite": p["flag"]}
     for i, r in enumerate(f["rules"]):
-        if all(_match(c, ctx) for c in r.get("conditions", [r])):
+        if all(_match(c, ctx) for c in r["conditions"]):
+            if r.get("split"):
+                j = _pick(r["split"], f["key"], ctx, r.get("by") or f.get("rolloutBy"))
+                return {"value": r["split"][j]["value"], "reason": "rule", "rule": i, "split": j}
             return {"value": r["serve"], "reason": "rule", "rule": i}
+    if f.get("split"):
+        j = _pick(f["split"], f["key"], ctx, f.get("rolloutBy"))
+        return {"value": f["split"][j]["value"], "reason": "split", "split": j}
     if f["rollout"] >= 100:
         return {"value": f["value"], "reason": "on"}
     id = ctx.get(f.get("rolloutBy") or "userId")
@@ -98,27 +224,98 @@ def evaluate(f, ctx=None):
     return {"value": f["default"], "reason": "rollout_out"}
 
 
+def exposed(r):
+    """Experiments count people in a split or a rollout (fixed rules and targets don't)."""
+    return r.get("split") is not None or r["reason"] in ("rollout_in", "rollout_out")
+
+
+def normalize(ctx):
+    """Multi-context: nested dicts become dotted attributes, two levels deep ({"user": {"key", "plan"}, "organization":
+    {"plan"}} -> user.key, user.plan, organization.plan); user.key (or a single {"kind": "user", "key"} context) becomes
+    userId. A flat context passes through unchanged. On a clash a plain value wins over a nested one, then sorted keys."""
+    if not isinstance(ctx, dict):
+        return {}
+    out = {}
+
+    def walk(o, pre, depth):
+        ks = sorted(o)
+        for k in ks:
+            v = o[k]
+            if not isinstance(v, dict) and not (pre and k == "kind") and (pre + k) not in out:
+                out[pre + k] = v
+        if depth < 2:
+            for k in ks:
+                if isinstance(o[k], dict):
+                    walk(o[k], pre + k + ".", depth + 1)
+    walk(ctx, "", 0)
+    if out.get("userId") is None:
+        if out.get("user.key") is not None:
+            out["userId"] = out["user.key"]
+        elif ctx.get("kind") == "user" and ctx.get("key") is not None:
+            out["userId"] = ctx["key"]
+    return out
+
+
+def held_out(h, ctx):
+    """Is this (normalized) context in the environment's holdout? By userId, in its own bucket (independent of every flag)."""
+    uid = ctx.get("userId")
+    return bool(h) and uid is not None and _str(uid) != "" and bucket("holdout:" + h["id"], _str(uid)) < h["percent"]
+
+
+def evaluate_in(rs, key, ctx=None):
+    """Evaluate a flag of a whole ruleset ({"holdout"?, "flags"}) for a flat or nested context: normalize, evaluate, and keep
+    a held-out person out of experiments (a flag in a running experiment that would count them gets its control value)."""
+    ctx, flags = normalize(ctx or {}), (rs or {}).get("flags") or {}
+    f = flags.get(key)
+    r = evaluate(f, ctx, flags)
+    if f and f.get("exp") and "control" in f and exposed(r) and held_out(rs.get("holdout"), ctx):
+        return {"value": f["control"], "reason": "holdout"}
+    return r
+
+
+def from_snapshot(doc, env):
+    """A ruleset from a project snapshot (GET /api/v1/snapshots/<project>: {"envs": {env: ruleset}}), or the ruleset itself."""
+    if isinstance(doc, dict) and isinstance(doc.get("envs"), dict):
+        return doc["envs"].get(env) or {"flags": {}}
+    return doc or {"flags": {}}
+
+
 class Flags:
-    def __init__(self, key, project, env, url="https://flags.vall.fyi", refresh=30.0, stream=True):
+    """snapshot=True reads the project snapshot (GET /api/v1/snapshots/<project>) and serves env from it: point url at a relay
+    or an edge cache. summaries (default on) sends how often each flag served each value (counts only) every 5 s."""
+
+    def __init__(self, key, project, env, url="https://flags.vall.fyi", refresh=30.0, stream=True, events=True, summaries=True, snapshot=False):
         self._key, self._url, self._refresh_every = key, url.rstrip("/"), refresh
-        self._path = urllib.parse.quote(project, safe="") + "/" + urllib.parse.quote(env, safe="")
+        self._env, self._snapshot, self._summaries, self._counts = env, snapshot, summaries, {}
+        self._project = urllib.parse.quote(project, safe="")
+        self._path = self._project + "/" + urllib.parse.quote(env, safe="")
         self._rules, self._etag, self._lock = {"flags": {}}, "", threading.Lock()
+        self._fetch = threading.Lock()  # one refresh at a time: a poll and a push can overlap; an older response must not land last
         self._stop = threading.Event()
         self._stream = None
+        # Experiments: exposures of flags marked "exp" (once per userId and value) and track() goals, sent every 5 s or at 100.
+        self._events, self._queue, self._seen, self._qlock = events, [], set(), threading.Lock()
         self.refresh()
         threading.Thread(target=self._poll, daemon=True).start()
+        threading.Thread(target=self._send_loop, daemon=True).start()
         if stream:
             threading.Thread(target=self._listen, daemon=True).start()
 
     def _req(self, kind, headers=None):
-        return urllib.request.Request("%s/api/v1/%s/%s" % (self._url, kind, self._path),
-                                      headers={"Authorization": "Bearer " + self._key, "User-Agent": "vall-flags-python/0.2", **(headers or {})})
+        path = self._project if kind == "snapshots" else self._path
+        return urllib.request.Request("%s/api/v1/%s/%s" % (self._url, kind, path),
+                                      headers={"Authorization": "Bearer " + self._key, "User-Agent": "vall-flags-python/0.5", **(headers or {})})
 
     def refresh(self):
         """Fetch the ruleset now (304 when unchanged). Failures keep the last ruleset."""
+        with self._fetch:
+            self._refresh()
+
+    def _refresh(self):
         try:
-            with urllib.request.urlopen(self._req("rulesets", {"If-None-Match": self._etag} if self._etag else {}), timeout=10) as r:
-                rules, etag = json.load(r), r.headers.get("ETag", "")
+            kind = "snapshots" if self._snapshot else "rulesets"
+            with urllib.request.urlopen(self._req(kind, {"If-None-Match": self._etag} if self._etag else {}), timeout=10) as r:
+                rules, etag = from_snapshot(json.load(r), self._env), r.headers.get("ETag", "")
             with self._lock:
                 self._rules, self._etag = rules, etag
         except urllib.error.HTTPError as e:
@@ -145,7 +342,48 @@ class Flags:
                 pass
             self._stop.wait(5)
 
+    def _send_loop(self):
+        while not self._stop.wait(5):
+            self.flush()
+
+    def _enqueue(self, ev):
+        if not self._events:
+            return
+        with self._qlock:
+            if len(self._queue) < 10000:
+                self._queue.append(ev)
+            n = len(self._queue)
+        if n >= 100:
+            threading.Thread(target=self.flush, daemon=True).start()
+
+    def track(self, event, ctx=None, value=None):
+        """A goal reached by ctx["userId"] (e.g. "signup"), for experiments; value is optional (e.g. revenue)."""
+        uid = normalize(ctx or {}).get("userId")
+        if uid is None or _str(uid) == "":
+            return
+        ev = {"type": "track", "event": str(event), "userId": _str(uid), "ts": int(time.time() * 1000)}
+        if value is not None:
+            ev["value"] = float(value)
+        self._enqueue(ev)
+
+    def flush(self):
+        """Send queued exposures and goals now (only userIds and values leave the process)."""
+        with self._qlock:
+            for (flag, value), n in self._counts.items():
+                self._queue.append({"type": "summary", "flag": flag, "value": json.loads(value), "n": n})
+            self._counts = {}
+            batch, self._queue = self._queue[:500], self._queue[500:]
+        if not batch:
+            return
+        req = urllib.request.Request("%s/api/v1/events/%s" % (self._url, self._path), data=json.dumps({"events": batch}).encode(), method="POST",
+                                     headers={"Authorization": "Bearer " + self._key, "Content-Type": "application/json", "User-Agent": "vall-flags-python/0.5"})
+        try:
+            urllib.request.urlopen(req, timeout=10).close()
+        except Exception as e:
+            log.warning("flags: events not sent: %s", e)
+
     def close(self):
+        self.flush()
         self._stop.set()
         try:
             if self._stream:
@@ -157,10 +395,33 @@ class Flags:
     def ruleset(self):
         return self._rules
 
+    def _once(self, k):
+        with self._qlock:
+            if k in self._seen:
+                return False
+            if len(self._seen) > 50000:
+                self._seen.clear()
+            self._seen.add(k)
+            return True
+
     def evaluate(self, key, ctx=None):
         with self._lock:
-            f = self._rules["flags"].get(key)
-        return evaluate(f, ctx)
+            rs = self._rules  # replaced whole on refresh
+        ctx = normalize(ctx or {})
+        r = evaluate_in(rs, key, ctx)
+        f, uid = rs["flags"].get(key), ctx.get("userId")
+        if f and self._summaries and self._events:
+            c = (key, json.dumps(r.get("value"), separators=(",", ":")))
+            with self._qlock:
+                if len(self._counts) < 5000 or c in self._counts:
+                    self._counts[c] = self._counts.get(c, 0) + 1
+        if r["reason"] == "holdout":
+            if self._once("\0holdout\0" + _str(uid)):
+                self._enqueue({"type": "holdout", "userId": _str(uid), "ts": int(time.time() * 1000)})
+        elif f and f.get("exp") and uid is not None and _str(uid) != "" and exposed(r):
+            if self._once("%s\0%s\0%s" % (key, _str(uid), json.dumps(r["value"], separators=(",", ":")))):
+                self._enqueue({"type": "exposure", "flag": key, "value": r["value"], "userId": _str(uid), "ts": int(time.time() * 1000)})
+        return r
 
     def _get(self, key, ctx, fallback, types):
         r = self.evaluate(key, ctx)

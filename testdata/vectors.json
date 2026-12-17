@@ -125,6 +125,248 @@
      "serve": 60
     }
    ]
+  },
+  "ab-copy": {
+   "key": "ab-copy",
+   "type": "string",
+   "on": true,
+   "value": "A",
+   "default": "control",
+   "rollout": 100,
+   "rolloutBy": "userId",
+   "split": [
+    {
+     "value": "A",
+     "weight": 50
+    },
+    {
+     "value": "B",
+     "weight": 30
+    },
+    {
+     "value": "C",
+     "weight": 20
+    }
+   ],
+   "rules": [
+    {
+     "conditions": [
+      {
+       "attr": "plan",
+       "op": "in",
+       "values": [
+        "pro"
+       ]
+      }
+     ],
+     "serve": null,
+     "split": [
+      {
+       "value": "new",
+       "weight": 10
+      },
+      {
+       "value": "old",
+       "weight": 90
+      }
+     ],
+     "by": "orgId"
+    }
+   ]
+  },
+  "needs-checkout": {
+   "key": "needs-checkout",
+   "type": "boolean",
+   "on": true,
+   "value": true,
+   "default": false,
+   "rollout": 100,
+   "rolloutBy": "userId",
+   "rules": [],
+   "prereqs": [
+    {
+     "flag": "new-checkout",
+     "value": true
+    }
+   ]
+  },
+  "needs-off": {
+   "key": "needs-off",
+   "type": "number",
+   "on": true,
+   "value": 2,
+   "default": 1,
+   "rollout": 100,
+   "rolloutBy": "userId",
+   "rules": [],
+   "prereqs": [
+    {
+     "flag": "off-flag",
+     "value": false
+    }
+   ]
+  },
+  "off-flag": {
+   "key": "off-flag",
+   "type": "boolean",
+   "on": false,
+   "value": true,
+   "default": false,
+   "rollout": 100,
+   "rolloutBy": "userId",
+   "rules": []
+  },
+  "chain": {
+   "key": "chain",
+   "type": "string",
+   "on": true,
+   "value": "yes",
+   "default": "no",
+   "rollout": 100,
+   "rolloutBy": "userId",
+   "rules": [],
+   "prereqs": [
+    {
+     "flag": "needs-checkout",
+     "value": true
+    },
+    {
+     "flag": "ab-copy",
+     "value": "A"
+    }
+   ]
+  },
+  "loop-a": {
+   "key": "loop-a",
+   "type": "boolean",
+   "on": true,
+   "value": true,
+   "default": false,
+   "rollout": 100,
+   "rolloutBy": "userId",
+   "rules": [],
+   "prereqs": [
+    {
+     "flag": "loop-b",
+     "value": true
+    }
+   ]
+  },
+  "loop-b": {
+   "key": "loop-b",
+   "type": "boolean",
+   "on": true,
+   "value": true,
+   "default": false,
+   "rollout": 100,
+   "rolloutBy": "userId",
+   "rules": [],
+   "prereqs": [
+    {
+     "flag": "loop-a",
+     "value": true
+    }
+   ]
+  },
+  "needs-missing": {
+   "key": "needs-missing",
+   "type": "boolean",
+   "on": true,
+   "value": true,
+   "default": false,
+   "rollout": 100,
+   "rolloutBy": "userId",
+   "rules": [],
+   "prereqs": [
+    {
+     "flag": "nope",
+     "value": true
+    }
+   ]
+  },
+  "rich-ops": {
+   "key": "rich-ops",
+   "type": "string",
+   "on": true,
+   "value": "none",
+   "default": "off",
+   "rollout": 100,
+   "rules": [
+    {
+     "conditions": [
+      {
+       "attr": "email",
+       "op": "matches",
+       "values": [
+        "^[a-z]+@(staff|team)\\.io$",
+        "("
+       ]
+      }
+     ],
+     "serve": "regex"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "version",
+       "op": "semver_eq",
+       "values": [
+        "2.0.0-rc.1",
+        "v3"
+       ]
+      }
+     ],
+     "serve": "sem-eq"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "version",
+       "op": "semver_lt",
+       "values": [
+        "1.10.0"
+       ]
+      }
+     ],
+     "serve": "sem-lt"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "version",
+       "op": "semver_gt",
+       "values": [
+        "2.0.0-beta.2"
+       ]
+      }
+     ],
+     "serve": "sem-gt"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "signup",
+       "op": "before",
+       "values": [
+        "2026-01-01T00:00:00+01:00"
+       ]
+      }
+     ],
+     "serve": "before"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "signup",
+       "op": "after",
+       "values": [
+        "2026-02-28T12:30:15.5Z"
+       ]
+      }
+     ],
+     "serve": "after"
+    }
+   ]
   }
  },
  "cases": [
@@ -321,6 +563,473 @@
    "expect": {
     "reason": "missing"
    }
+  },
+  {
+   "flag": "ab-copy",
+   "ctx": {
+    "userId": "u1"
+   },
+   "expect": {
+    "value": "A",
+    "reason": "split",
+    "split": 0
+   }
+  },
+  {
+   "flag": "ab-copy",
+   "ctx": {
+    "userId": "u2"
+   },
+   "expect": {
+    "value": "B",
+    "reason": "split",
+    "split": 1
+   }
+  },
+  {
+   "flag": "ab-copy",
+   "ctx": {
+    "userId": "u3"
+   },
+   "expect": {
+    "value": "B",
+    "reason": "split",
+    "split": 1
+   }
+  },
+  {
+   "flag": "ab-copy",
+   "ctx": {
+    "userId": "u7"
+   },
+   "expect": {
+    "value": "B",
+    "reason": "split",
+    "split": 1
+   }
+  },
+  {
+   "flag": "ab-copy",
+   "ctx": {
+    "userId": 42
+   },
+   "expect": {
+    "value": "B",
+    "reason": "split",
+    "split": 1
+   }
+  },
+  {
+   "flag": "ab-copy",
+   "ctx": {},
+   "expect": {
+    "value": "A",
+    "reason": "split",
+    "split": 0
+   }
+  },
+  {
+   "flag": "ab-copy",
+   "ctx": {
+    "plan": "pro",
+    "orgId": "o1"
+   },
+   "expect": {
+    "value": "old",
+    "reason": "rule",
+    "rule": 0,
+    "split": 1
+   }
+  },
+  {
+   "flag": "ab-copy",
+   "ctx": {
+    "plan": "pro",
+    "orgId": "o9"
+   },
+   "expect": {
+    "value": "old",
+    "reason": "rule",
+    "rule": 0,
+    "split": 1
+   }
+  },
+  {
+   "flag": "ab-copy",
+   "ctx": {
+    "plan": "pro",
+    "userId": "u1"
+   },
+   "expect": {
+    "value": "new",
+    "reason": "rule",
+    "rule": 0,
+    "split": 0
+   }
+  },
+  {
+   "flag": "needs-checkout",
+   "ctx": {
+    "plan": "pro",
+    "country": "FR"
+   },
+   "expect": {
+    "value": true,
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "needs-checkout",
+   "ctx": {
+    "plan": "free",
+    "userId": "u1"
+   },
+   "expect": {
+    "value": false,
+    "reason": "prerequisite",
+    "prerequisite": "new-checkout"
+   }
+  },
+  {
+   "flag": "needs-off",
+   "ctx": {},
+   "expect": {
+    "value": 1,
+    "reason": "prerequisite",
+    "prerequisite": "off-flag"
+   }
+  },
+  {
+   "flag": "chain",
+   "ctx": {
+    "plan": "team",
+    "country": "FR",
+    "userId": "u1"
+   },
+   "expect": {
+    "value": "yes",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "chain",
+   "ctx": {
+    "plan": "team",
+    "country": "FR",
+    "userId": "u2"
+   },
+   "expect": {
+    "value": "no",
+    "reason": "prerequisite",
+    "prerequisite": "ab-copy"
+   }
+  },
+  {
+   "flag": "ab-copy",
+   "ctx": {
+    "plan": "pro",
+    "orgId": "o2"
+   },
+   "expect": {
+    "value": "new",
+    "reason": "rule",
+    "rule": 0,
+    "split": 0
+   }
+  },
+  {
+   "flag": "chain",
+   "ctx": {
+    "plan": "free"
+   },
+   "expect": {
+    "value": "no",
+    "reason": "prerequisite",
+    "prerequisite": "needs-checkout"
+   }
+  },
+  {
+   "flag": "loop-a",
+   "ctx": {},
+   "expect": {
+    "value": false,
+    "reason": "prerequisite",
+    "prerequisite": "loop-b"
+   }
+  },
+  {
+   "flag": "needs-missing",
+   "ctx": {},
+   "expect": {
+    "value": false,
+    "reason": "prerequisite",
+    "prerequisite": "nope"
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "email": "ana@staff.io"
+   },
+   "expect": {
+    "value": "regex",
+    "reason": "rule",
+    "rule": 0
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "email": "Ana@staff.io"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "email": "ana@staff.io.evil"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "version": "2.0.0-rc.1"
+   },
+   "expect": {
+    "value": "sem-eq",
+    "reason": "rule",
+    "rule": 1
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "version": "v3.0"
+   },
+   "expect": {
+    "value": "sem-eq",
+    "reason": "rule",
+    "rule": 1
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "version": "3.0.0+build.7"
+   },
+   "expect": {
+    "value": "sem-eq",
+    "reason": "rule",
+    "rule": 1
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "version": "1.9.9"
+   },
+   "expect": {
+    "value": "sem-lt",
+    "reason": "rule",
+    "rule": 2
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "version": "1.10.0"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "version": "1.2"
+   },
+   "expect": {
+    "value": "sem-lt",
+    "reason": "rule",
+    "rule": 2
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "version": "2.0.0-beta.11"
+   },
+   "expect": {
+    "value": "sem-gt",
+    "reason": "rule",
+    "rule": 3
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "version": "2.0.0-beta"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "version": "2.0.0-alpha.9"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "version": "2.0.0"
+   },
+   "expect": {
+    "value": "sem-gt",
+    "reason": "rule",
+    "rule": 3
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "version": "x.1"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "version": "1.10.0-rc.1"
+   },
+   "expect": {
+    "value": "sem-lt",
+    "reason": "rule",
+    "rule": 2
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "signup": "2025-12-31T23:00:00Z"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "signup": "2025-12-31T22:59:59.999Z"
+   },
+   "expect": {
+    "value": "before",
+    "reason": "rule",
+    "rule": 4
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "signup": "2025-12-31"
+   },
+   "expect": {
+    "value": "before",
+    "reason": "rule",
+    "rule": 4
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "signup": 1767218340000
+   },
+   "expect": {
+    "value": "before",
+    "reason": "rule",
+    "rule": 4
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "signup": "2026-02-28T12:30:15.501Z"
+   },
+   "expect": {
+    "value": "after",
+    "reason": "rule",
+    "rule": 5
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "signup": "2026-02-28T12:30:15.5Z"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "signup": "2026-02-31"
+   },
+   "expect": {
+    "value": "after",
+    "reason": "rule",
+    "rule": 5
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "signup": "2026-13-01"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "signup": "2026-03-01T00:00-05:00"
+   },
+   "expect": {
+    "value": "after",
+    "reason": "rule",
+    "rule": 5
+   }
+  },
+  {
+   "flag": "rich-ops",
+   "ctx": {
+    "signup": "yesterday"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
   }
  ],
  "buckets": [
@@ -364,5 +1073,852 @@
   "flag": "new-checkout",
   "n": 1000,
   "expect": 107
+ },
+ "contexts": [
+  {
+   "ctx": {
+    "userId": "u1",
+    "plan": "pro"
+   },
+   "expect": {
+    "plan": "pro",
+    "userId": "u1"
+   }
+  },
+  {
+   "ctx": {
+    "user": {
+     "key": "u7",
+     "plan": "pro",
+     "kind": "user"
+    },
+    "organization": {
+     "key": "o1",
+     "plan": "team",
+     "region": {
+      "code": "eu"
+     }
+    }
+   },
+   "expect": {
+    "organization.key": "o1",
+    "organization.plan": "team",
+    "organization.region.code": "eu",
+    "user.key": "u7",
+    "user.plan": "pro",
+    "userId": "u7"
+   }
+  },
+  {
+   "ctx": {
+    "kind": "user",
+    "key": "u9",
+    "plan": "free"
+   },
+   "expect": {
+    "key": "u9",
+    "kind": "user",
+    "plan": "free",
+    "userId": "u9"
+   }
+  },
+  {
+   "ctx": {
+    "userId": "u2",
+    "user": {
+     "key": "ignored"
+    }
+   },
+   "expect": {
+    "userId": "u2",
+    "user.key": "ignored"
+   }
+  },
+  {
+   "ctx": {
+    "user.plan": "flat-wins",
+    "user": {
+     "key": "u3",
+     "plan": "nested"
+    }
+   },
+   "expect": {
+    "user.plan": "flat-wins",
+    "user.key": "u3",
+    "userId": "u3"
+   }
+  },
+  {
+   "ctx": {
+    "device": {
+     "os": {
+      "name": "ios",
+      "version": "17.2",
+      "deep": {
+       "too": "far"
+      }
+     }
+    }
+   },
+   "expect": {
+    "device.os.name": "ios",
+    "device.os.version": "17.2"
+   }
+  },
+  {
+   "ctx": {
+    "user": {
+     "key": 42,
+     "beta": true
+    }
+   },
+   "expect": {
+    "user.beta": true,
+    "user.key": 42,
+    "userId": 42
+   }
+  },
+  {
+   "ctx": {
+    "tags": [
+     "a",
+     "b"
+    ],
+    "user": null
+   },
+   "expect": {
+    "tags": [
+     "a",
+     "b"
+    ],
+    "user": null
+   }
+  }
+ ],
+ "rulesets": {
+  "ruleset": {
+   "holdout": {
+    "id": "h1",
+    "percent": 30
+   },
+   "flags": {
+    "exp-copy": {
+     "key": "exp-copy",
+     "type": "string",
+     "on": true,
+     "value": "b",
+     "default": "a",
+     "rollout": 100,
+     "rolloutBy": "userId",
+     "rules": [
+      {
+       "conditions": [
+        {
+         "attr": "user.plan",
+         "op": "in",
+         "values": [
+          "staff"
+         ]
+        }
+       ],
+       "serve": "staff"
+      }
+     ],
+     "split": [
+      {
+       "value": "a",
+       "weight": 50
+      },
+      {
+       "value": "b",
+       "weight": 50
+      }
+     ],
+     "exp": true,
+     "control": "a"
+    },
+    "exp-rollout": {
+     "key": "exp-rollout",
+     "type": "boolean",
+     "on": true,
+     "value": true,
+     "default": false,
+     "rollout": 50,
+     "rolloutBy": "userId",
+     "rules": [],
+     "exp": true,
+     "control": false
+    },
+    "no-exp": {
+     "key": "no-exp",
+     "type": "string",
+     "on": true,
+     "value": "b",
+     "default": "a",
+     "rollout": 100,
+     "rules": [],
+     "split": [
+      {
+       "value": "a",
+       "weight": 50
+      },
+      {
+       "value": "b",
+       "weight": 50
+      }
+     ]
+    },
+    "org-plan": {
+     "key": "org-plan",
+     "type": "boolean",
+     "on": true,
+     "value": true,
+     "default": false,
+     "rollout": 0,
+     "rolloutBy": "organization.key",
+     "rules": [
+      {
+       "conditions": [
+        {
+         "attr": "organization.plan",
+         "op": "in",
+         "values": [
+          "team"
+         ]
+        }
+       ],
+       "serve": true
+      }
+     ]
+    },
+    "org-rollout": {
+     "key": "org-rollout",
+     "type": "boolean",
+     "on": true,
+     "value": true,
+     "default": false,
+     "rollout": 50,
+     "rolloutBy": "organization.key",
+     "rules": []
+    }
+   }
+  },
+  "cases": [
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "user": {
+      "key": "u1"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "split",
+     "split": 0
+    }
+   },
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "user": {
+      "key": "u2"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "split",
+     "split": 0
+    }
+   },
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "user": {
+      "key": "u3"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "split",
+     "split": 0
+    }
+   },
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "user": {
+      "key": "u4"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "holdout"
+    }
+   },
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "user": {
+      "key": "u5"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "split",
+     "split": 0
+    }
+   },
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "user": {
+      "key": "u6"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "split",
+     "split": 0
+    }
+   },
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "user": {
+      "key": "u7"
+     }
+    },
+    "expect": {
+     "value": "b",
+     "reason": "split",
+     "split": 1
+    }
+   },
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "user": {
+      "key": "u8"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "split",
+     "split": 0
+    }
+   },
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "user": {
+      "key": "u9"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "holdout"
+    }
+   },
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "user": {
+      "key": "u10"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "holdout"
+    }
+   },
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "user": {
+      "key": "u11"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "split",
+     "split": 0
+    }
+   },
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "user": {
+      "key": "u12"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "split",
+     "split": 0
+    }
+   },
+   {
+    "flag": "exp-rollout",
+    "ctx": {
+     "user": {
+      "key": "u1"
+     }
+    },
+    "expect": {
+     "value": false,
+     "reason": "rollout_out"
+    }
+   },
+   {
+    "flag": "exp-rollout",
+    "ctx": {
+     "user": {
+      "key": "u2"
+     }
+    },
+    "expect": {
+     "value": true,
+     "reason": "rollout_in"
+    }
+   },
+   {
+    "flag": "exp-rollout",
+    "ctx": {
+     "user": {
+      "key": "u3"
+     }
+    },
+    "expect": {
+     "value": true,
+     "reason": "rollout_in"
+    }
+   },
+   {
+    "flag": "exp-rollout",
+    "ctx": {
+     "user": {
+      "key": "u4"
+     }
+    },
+    "expect": {
+     "value": false,
+     "reason": "holdout"
+    }
+   },
+   {
+    "flag": "exp-rollout",
+    "ctx": {
+     "user": {
+      "key": "u5"
+     }
+    },
+    "expect": {
+     "value": true,
+     "reason": "rollout_in"
+    }
+   },
+   {
+    "flag": "exp-rollout",
+    "ctx": {
+     "user": {
+      "key": "u6"
+     }
+    },
+    "expect": {
+     "value": false,
+     "reason": "rollout_out"
+    }
+   },
+   {
+    "flag": "exp-rollout",
+    "ctx": {
+     "user": {
+      "key": "u7"
+     }
+    },
+    "expect": {
+     "value": false,
+     "reason": "rollout_out"
+    }
+   },
+   {
+    "flag": "exp-rollout",
+    "ctx": {
+     "user": {
+      "key": "u8"
+     }
+    },
+    "expect": {
+     "value": false,
+     "reason": "rollout_out"
+    }
+   },
+   {
+    "flag": "exp-rollout",
+    "ctx": {
+     "user": {
+      "key": "u9"
+     }
+    },
+    "expect": {
+     "value": false,
+     "reason": "holdout"
+    }
+   },
+   {
+    "flag": "exp-rollout",
+    "ctx": {
+     "user": {
+      "key": "u10"
+     }
+    },
+    "expect": {
+     "value": false,
+     "reason": "holdout"
+    }
+   },
+   {
+    "flag": "exp-rollout",
+    "ctx": {
+     "user": {
+      "key": "u11"
+     }
+    },
+    "expect": {
+     "value": false,
+     "reason": "rollout_out"
+    }
+   },
+   {
+    "flag": "exp-rollout",
+    "ctx": {
+     "user": {
+      "key": "u12"
+     }
+    },
+    "expect": {
+     "value": true,
+     "reason": "rollout_in"
+    }
+   },
+   {
+    "flag": "no-exp",
+    "ctx": {
+     "user": {
+      "key": "u1"
+     }
+    },
+    "expect": {
+     "value": "b",
+     "reason": "split",
+     "split": 1
+    }
+   },
+   {
+    "flag": "no-exp",
+    "ctx": {
+     "user": {
+      "key": "u2"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "split",
+     "split": 0
+    }
+   },
+   {
+    "flag": "no-exp",
+    "ctx": {
+     "user": {
+      "key": "u3"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "split",
+     "split": 0
+    }
+   },
+   {
+    "flag": "no-exp",
+    "ctx": {
+     "user": {
+      "key": "u4"
+     }
+    },
+    "expect": {
+     "value": "b",
+     "reason": "split",
+     "split": 1
+    }
+   },
+   {
+    "flag": "no-exp",
+    "ctx": {
+     "user": {
+      "key": "u5"
+     }
+    },
+    "expect": {
+     "value": "b",
+     "reason": "split",
+     "split": 1
+    }
+   },
+   {
+    "flag": "no-exp",
+    "ctx": {
+     "user": {
+      "key": "u6"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "split",
+     "split": 0
+    }
+   },
+   {
+    "flag": "no-exp",
+    "ctx": {
+     "user": {
+      "key": "u7"
+     }
+    },
+    "expect": {
+     "value": "b",
+     "reason": "split",
+     "split": 1
+    }
+   },
+   {
+    "flag": "no-exp",
+    "ctx": {
+     "user": {
+      "key": "u8"
+     }
+    },
+    "expect": {
+     "value": "b",
+     "reason": "split",
+     "split": 1
+    }
+   },
+   {
+    "flag": "no-exp",
+    "ctx": {
+     "user": {
+      "key": "u9"
+     }
+    },
+    "expect": {
+     "value": "a",
+     "reason": "split",
+     "split": 0
+    }
+   },
+   {
+    "flag": "no-exp",
+    "ctx": {
+     "user": {
+      "key": "u10"
+     }
+    },
+    "expect": {
+     "value": "b",
+     "reason": "split",
+     "split": 1
+    }
+   },
+   {
+    "flag": "no-exp",
+    "ctx": {
+     "user": {
+      "key": "u11"
+     }
+    },
+    "expect": {
+     "value": "b",
+     "reason": "split",
+     "split": 1
+    }
+   },
+   {
+    "flag": "no-exp",
+    "ctx": {
+     "user": {
+      "key": "u12"
+     }
+    },
+    "expect": {
+     "value": "b",
+     "reason": "split",
+     "split": 1
+    }
+   },
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "user": {
+      "key": "u4",
+      "plan": "staff"
+     }
+    },
+    "expect": {
+     "value": "staff",
+     "reason": "rule",
+     "rule": 0
+    }
+   },
+   {
+    "flag": "exp-copy",
+    "ctx": {
+     "plan": "x"
+    },
+    "expect": {
+     "value": "a",
+     "reason": "split",
+     "split": 0
+    }
+   },
+   {
+    "flag": "org-rollout",
+    "ctx": {
+     "user": {
+      "key": "u1"
+     },
+     "organization": {
+      "key": "o1"
+     }
+    },
+    "expect": {
+     "value": false,
+     "reason": "rollout_out"
+    }
+   },
+   {
+    "flag": "org-rollout",
+    "ctx": {
+     "user": {
+      "key": "u1"
+     },
+     "organization": {
+      "key": "o2"
+     }
+    },
+    "expect": {
+     "value": true,
+     "reason": "rollout_in"
+    }
+   },
+   {
+    "flag": "org-rollout",
+    "ctx": {
+     "user": {
+      "key": "u1"
+     },
+     "organization": {
+      "key": "o3"
+     }
+    },
+    "expect": {
+     "value": true,
+     "reason": "rollout_in"
+    }
+   },
+   {
+    "flag": "org-rollout",
+    "ctx": {
+     "user": {
+      "key": "u1"
+     },
+     "organization": {
+      "key": "o4"
+     }
+    },
+    "expect": {
+     "value": true,
+     "reason": "rollout_in"
+    }
+   },
+   {
+    "flag": "org-rollout",
+    "ctx": {
+     "user": {
+      "key": "u1"
+     },
+     "organization": {
+      "key": "o5"
+     }
+    },
+    "expect": {
+     "value": false,
+     "reason": "rollout_out"
+    }
+   },
+   {
+    "flag": "org-rollout",
+    "ctx": {
+     "user": {
+      "key": "u1"
+     },
+     "organization": {
+      "key": "o6"
+     }
+    },
+    "expect": {
+     "value": true,
+     "reason": "rollout_in"
+    }
+   },
+   {
+    "flag": "org-plan",
+    "ctx": {
+     "user": {
+      "key": "u1"
+     },
+     "organization": {
+      "key": "o1",
+      "plan": "team"
+     }
+    },
+    "expect": {
+     "value": true,
+     "reason": "rule",
+     "rule": 0
+    }
+   },
+   {
+    "flag": "org-plan",
+    "ctx": {
+     "organization.plan": "team"
+    },
+    "expect": {
+     "value": true,
+     "reason": "rule",
+     "rule": 0
+    }
+   },
+   {
+    "flag": "org-plan",
+    "ctx": {
+     "organization": {
+      "plan": "free"
+     }
+    },
+    "expect": {
+     "value": false,
+     "reason": "rollout_out"
+    }
+   },
+   {
+    "flag": "missing",
+    "ctx": {},
+    "expect": {
+     "reason": "missing"
+    }
+   }
+  ]
  }
 }

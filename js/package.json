@@ -1,6 +1,6 @@
 {
   "name": "@vall.fyi/flags",
-  "version": "0.2.0",
+  "version": "0.5.0",
   "description": "vAll Flags SDK: local evaluation of feature flags and remote config, pushed updates, no dependencies. The CLI is `vall flags` (@vall.fyi/cli).",
   "type": "module",
   "main": "index.js",
@@ -9,11 +9,13 @@
     ".": {
       "types": "./index.d.ts",
       "default": "./index.js"
-    }
+    },
+    "./relay": "./relay.js"
   },
   "files": [
     "index.js",
-    "index.d.ts"
+    "index.d.ts",
+    "relay.js"
   ],
   "engines": {
     "node": ">=18"

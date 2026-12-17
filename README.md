@@ -12,8 +12,15 @@ before the first one arrives they return your fallback. No dependencies in any l
 | [`js/`](js) | JavaScript/TypeScript SDK (Node 18+, Bun, Deno, workers) | `@vall.fyi/flags` |
 | [`go/`](go) | Go SDK, standard library only | `github.com/vall-fyi/flags-sdk/go` |
 | [`python/`](python) | Python SDK, standard library only (3.8+) | `vall_flags.py` |
+| [`ruby/`](ruby) | Ruby SDK, standard library only | `vall_flags.rb` |
+| [`php/`](php) | PHP SDK (ruleset cached in a shared file between requests) | `VallFlags.php` |
+| [`java/`](java) | Java SDK, JDK only | `VallFlags.java` |
+| [`dotnet/`](dotnet) | .NET SDK, BCL only | `VallFlags.cs` |
+| [`swift/`](swift) | Swift client for iOS/macOS (public `vfc_` client key) | `VallFlags.swift` |
+| [`kotlin/`](kotlin) | Kotlin client for Android/JVM (public `vfc_` client key) | `VallFlags.kt` |
+| [`js/relay.js`](js/relay.js) | Relay: serves one project's flags inside your network, keeps serving if Flags is down | |
 
-All three evaluate against the same test vectors (`testdata/vectors.json`) as the server.
+The server SDKs evaluate against the same test vectors (`testdata/vectors.json`) as the server.
 
 ## Get a key
 
@@ -72,6 +79,10 @@ flags = vall_flags.Flags(key=os.environ["VALL_FLAGS_KEY"], project="web-shop", e
 if flags.bool("new-checkout", {"userId": user.id, "plan": user.plan}):
     ...
 ```
+
+## Other languages
+
+Ruby, PHP, Java and .NET work like the Python SDK; Swift and Kotlin like the browser client. Usage for each: https://help.vall.fyi/flags/guides/sdks
 
 ## CLI
 
