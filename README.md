@@ -82,7 +82,7 @@ if flags.bool("new-checkout", {"userId": user.id, "plan": user.plan}):
 
 ## Other languages
 
-Ruby, PHP, Java and .NET work like the Python SDK; Swift and Kotlin like the browser client. Usage for each: https://help.vall.fyi/flags/guides/sdks
+Ruby, PHP, Java and .NET work like the Python SDK; Swift and Kotlin like the browser client. Usage for each: https://vall.fyi/docs/flags/guides/sdks
 
 ## CLI
 
