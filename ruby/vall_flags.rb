@@ -15,7 +15,7 @@ require "uri"
 require "logger"
 
 module VallFlags
-  VERSION = "0.5.0"
+  VERSION = "0.5.1"
   LOG = Logger.new($stderr, progname: "vall_flags")
 
   module_function
@@ -30,25 +30,41 @@ module VallFlags
     h % 100
   end
 
-  # Like JavaScript's String(): true -> "true", 18.0 -> "18".
+  # An attribute as the string conditions compare: strings as they are, booleans "true"/"false", numbers as JavaScript writes
+  # them (18, 1.5, 1e-7). Anything else (arrays, hashes, nil) isn't a scalar: nil, and it never matches.
   def str(v)
     case v
+    when String then v
+    when Symbol then v.to_s
     when true then "true"
     when false then "false"
-    when nil then "null"
-    when Float then v.finite? && v == v.floor && v.abs < 1e21 ? v.to_i.to_s : v.to_s
-    when Array then v.map { |x| x.nil? ? "" : str(x) }.join(",")
-    when Hash then "[object Object]"
-    else v.to_s
+    when Integer then v.abs < 2**53 ? v.to_s : jsnum(v.to_f)
+    when Float then v.finite? ? jsnum(v) : nil
     end
   end
 
+  # A float written as JavaScript writes numbers, from Ruby's shortest round-trip digits.
+  def jsnum(x)
+    return "0" if x.zero?
+    m, e = x.abs.to_s.split("e")
+    i, f = m.split(".")
+    all = i + (f || "")
+    d = all.sub(/\A0+/, "")
+    n = i.length + e.to_i - (all.length - d.length) # value = 0.d * 10**n
+    d = d.sub(/0+\z/, "")
+    k, sign = d.length, x.negative? ? "-" : ""
+    if k <= n && n <= 21 then sign + d + "0" * (n - k)
+    elsif n.positive? && n <= 21 then "#{sign}#{d[0, n]}.#{d[n..]}"
+    elsif n > -6 && n <= 0 then "#{sign}0.#{"0" * -n}#{d}"
+    else "#{sign}#{d[0]}#{k > 1 ? ".#{d[1..]}" : ""}e#{n - 1 < 0 ? "-" : "+"}#{(n - 1).abs}"
+    end
+  end
+
+  # Numbers in gt/lt: ASCII decimal, optional sign, fraction and exponent, spaces around. No underscores, hex, Infinity or blank.
+  NUM = /\A[ \t\n\r]*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*\z/
+
   def num(s)
-    s = s.strip
-    return nil if s.empty?
-    Float(s)
-  rescue ArgumentError
-    nil
+    s.is_a?(String) && NUM.match?(s) ? s.to_f : nil
   end
 
   SEM = /\Av?(\d{1,9})(?:\.(\d{1,9}))?(?:\.(\d{1,9}))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?\z/
@@ -86,14 +102,20 @@ module VallFlags
     era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
   end
 
-  # A time: epoch milliseconds (digits) or ISO "2026-12-24", "2026-12-24T09:00", "...:30.5Z", "...+01:00" (no zone = UTC) -> ms or nil.
+  def month_days(y, m)
+    return (y % 4).zero? && (!(y % 100).zero? || (y % 400).zero?) ? 29 : 28 if m == 2
+    [4, 6, 9, 11].include?(m) ? 30 : 31
+  end
+
+  # A time (every field real: 2027-02-29 or +00:99 is nil, never rolled over): epoch milliseconds (digits) or ISO "2026-12-24", "2026-12-24T09:00", "...:30.5Z", "...+01:00" (no zone = UTC) -> ms or nil.
   def when_ms(s)
     s = s.strip
     return s.to_i if s.match?(/\A\d{1,15}\z/)
     m = TIME.match(s) or return nil
     y, mo, d = m[1].to_i, m[2].to_i, m[3].to_i
     h, mi, se = (m[4] || 0).to_i, (m[5] || 0).to_i, (m[6] || 0).to_i
-    return nil if y < 1000 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59
+    return nil if y < 1000 || mo < 1 || mo > 12 || d < 1 || d > month_days(y, mo) || h > 23 || mi > 59 || se > 59
+    return nil if m[8] && m[8] != "Z" && (m[8][1, 2].to_i > 18 || m[8][4, 2].to_i > 59)
     ms = m[7] ? "#{m[7]}00"[0, 3].to_i : 0
     off = 0
     off = (m[8][1, 2].to_i * 60 + m[8][4, 2].to_i) * 60_000 * (m[8][0] == "-" ? -1 : 1) if m[8] && m[8] != "Z"
@@ -102,12 +124,30 @@ module VallFlags
 
   RX = {}
   RX_LOCK = Mutex.new
-  # Patterns are checked by the server (no lookaround or backreferences). Note: Ruby's ^ and $ also match at line breaks.
+  # Ruby's ^ and $ are line anchors; in JavaScript they are the start and end of the text: \A and \z outside a class.
+  def anchors(p)
+    out, cls, i = +"", false, 0
+    while i < p.length
+      c = p[i]
+      if c == "\\"
+        out << p[i, 2]
+        i += 2
+        next
+      end
+      cls = true if c == "["
+      cls = false if c == "]"
+      out << (cls ? c : { "^" => "\\A", "$" => "\\z" }.fetch(c, c))
+      i += 1
+    end
+    out
+  end
+
+  # Patterns are checked by the server (no lookaround or backreferences).
   def rx(p)
     RX_LOCK.synchronize do
       return RX[p] if RX.key?(p)
       RX.clear if RX.size > 500
-      RX[p] = (Regexp.new(p) rescue nil)
+      RX[p] = (Regexp.new(anchors(p)) rescue nil)
     end
   end
 
@@ -123,6 +163,7 @@ module VallFlags
 
   OPS = {
     "in" => ->(a, v) { v.include?(a) },
+    "has_any" => ->(a, v) { v.include?(a) },
     "not_in" => ->(a, v) { !v.include?(a) },
     "contains" => ->(a, v) { v.any? { |x| a.include?(x) } },
     "starts_with" => ->(a, v) { v.any? { |x| a.start_with?(x) } },
@@ -138,13 +179,17 @@ module VallFlags
   }.freeze
 
   def match(c, ctx)
-    a = ctx[c["attr"]]
+    x = ctx[c["attr"]]
+    # a list attribute (roles, tags): one item among the values
+    return x.any? { |e| (a = str(e)) && (c["values"] || []).include?(a) } if c["op"] == "has_any" && x.is_a?(Array)
+    a = str(x)
     op = OPS[c["op"]]
-    !a.nil? && !op.nil? && op.call(str(a), c["values"] || [])
+    !a.nil? && !op.nil? && op.call(a, c["values"] || [])
   end
 
   def present?(id)
-    !id.nil? && str(id) != ""
+    s = str(id)
+    !s.nil? && s != ""
   end
 
   # Weighted split [{value, weight}] (whole percents, sum 100) -> index by the bucket of ctx[by]; a missing id gets the first.
@@ -169,11 +214,19 @@ module VallFlags
 
   # Evaluate one flag of a ruleset (flags = the ruleset's flags, for prerequisites). Returns
   # {"value", "reason"[, "rule"][, "split"][, "prerequisite"]}; reason: missing, off, prerequisite, rule, split, on, rollout_in, rollout_out.
-  def evaluate(f, ctx = {}, flags = {}, depth = 0)
+  # held: the context is in the environment's holdout (see evaluate_in); it applies to this flag and every prerequisite, so a
+  # flag in a running experiment that would count the person serves its control value.
+  def evaluate(f, ctx = {}, flags = {}, depth = 0, held = false)
+    r = evaluate_raw(f, ctx, flags, depth, held)
+    return { "value" => f["control"], "reason" => "holdout" } if held && f && f["exp"] && f.key?("control") && exposed(r)
+    r
+  end
+
+  def evaluate_raw(f, ctx, flags, depth, held)
     return { "value" => nil, "reason" => "missing" } if f.nil?
     return { "value" => f["default"], "reason" => "off" } unless f["on"]
     (f["prereqs"] || []).each do |p|
-      r = depth < 10 ? evaluate(flags[p["flag"]], ctx, flags, depth + 1) : { "reason" => "missing" }
+      r = depth < 10 ? evaluate(flags[p["flag"]], ctx, flags, depth + 1, held) : { "reason" => "missing" }
       if %w[missing off prerequisite].include?(r["reason"]) || !scalar_eq(r["value"], p["value"])
         return { "value" => f["default"], "reason" => "prerequisite", "prerequisite" => p["flag"] }
       end
@@ -234,10 +287,7 @@ module VallFlags
   # held-out person out of experiments (a flag in a running experiment that would count them gets its control value).
   def evaluate_in(rs, key, ctx = {})
     n, flags = normalize(ctx || {}), (rs && rs["flags"]) || {}
-    f = flags[key]
-    r = evaluate(f, n, flags)
-    return { "value" => f["control"], "reason" => "holdout" } if f && f["exp"] && f.key?("control") && exposed(r) && held_out(rs["holdout"], n)
-    r
+    evaluate(flags[key], n, flags, 0, held_out(rs && rs["holdout"], n))
   end
 
   # A ruleset from a project snapshot (GET /api/v1/snapshots/<project>: {"envs" => {env => ruleset}}), or the ruleset itself.

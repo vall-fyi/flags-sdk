@@ -88,7 +88,7 @@ public final class VallFlagsClient: @unchecked Sendable {
     var r = URLRequest(url: base.appendingPathComponent(path))
     r.httpMethod = "POST"
     r.setValue("text/plain", forHTTPHeaderField: "Content-Type")
-    r.setValue("vall-flags-swift/0.5.0", forHTTPHeaderField: "User-Agent")
+    r.setValue("vall-flags-swift/0.5.1", forHTTPHeaderField: "User-Agent")
     r.httpBody = try JSONEncoder().encode(body)
     r.timeoutInterval = 10
     let (data, res) = try await session.data(for: r)

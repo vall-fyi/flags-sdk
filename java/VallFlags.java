@@ -25,7 +25,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class VallFlags {
-  public static final String VERSION = "0.5.0";
+  public static final String VERSION = "0.5.1";
   private static final Logger LOG = Logger.getLogger("vall_flags");
   private VallFlags() {}
 
@@ -42,23 +42,39 @@ public final class VallFlags {
     return (int) (Integer.toUnsignedLong(h) % 100);
   }
 
-  /** Like JavaScript's String(): true -> "true", 18.0 -> "18". */
+  /**
+   * An attribute as the string conditions compare: strings as they are, booleans "true"/"false", numbers as JavaScript writes
+   * them (18, 1.5, 1e-7). Anything else (lists, maps, null) isn't a scalar: null, and it never matches.
+   */
   public static String str(Object v) {
-    if (v == null) return "null";
-    if (v instanceof Double d) {
-      if (!d.isInfinite() && !d.isNaN() && d == Math.floor(d) && Math.abs(d) < 1e21) return Long.toString(d.longValue());
-      return d.toString();
-    }
-    if (v instanceof Float f) return str(f.doubleValue());
-    if (v instanceof List<?> l) { StringJoiner j = new StringJoiner(","); for (Object x : l) j.add(x == null ? "" : str(x)); return j.toString(); }
-    if (v instanceof Map) return "[object Object]";
-    return v.toString();
+    if (v instanceof String s) return s;
+    if (v instanceof Boolean b) return b.toString();
+    if ((v instanceof Long || v instanceof Integer || v instanceof Short || v instanceof Byte) && Math.abs(((Number) v).longValue()) < (1L << 53)) return v.toString();
+    if (v instanceof Number n) { double d = n.doubleValue(); return Double.isFinite(d) ? jsNum(d) : null; }
+    return null;
   }
 
+  /** A double written as JavaScript writes numbers, from the shortest round-trip digits (Double.toString, JDK 19+). */
+  static String jsNum(double x) {
+    if (x == 0) return "0";
+    String t = Double.toString(Math.abs(x)), m = t, sign = x < 0 ? "-" : "";
+    int e = 0, ei = t.indexOf('E');
+    if (ei >= 0) { m = t.substring(0, ei); e = Integer.parseInt(t.substring(ei + 1)); }
+    int dot = m.indexOf('.');
+    String i = dot < 0 ? m : m.substring(0, dot), all = i + (dot < 0 ? "" : m.substring(dot + 1)), d = all.replaceFirst("^0+", "");
+    int n = i.length() + e - (all.length() - d.length()); // value = 0.d * 10^n
+    d = d.replaceFirst("0+$", "");
+    int k = d.length();
+    if (k <= n && n <= 21) return sign + d + "0".repeat(n - k);
+    if (n > 0 && n <= 21) return sign + d.substring(0, n) + "." + d.substring(n);
+    if (n > -6 && n <= 0) return sign + "0." + "0".repeat(-n) + d;
+    return sign + d.charAt(0) + (k > 1 ? "." + d.substring(1) : "") + "e" + (n - 1 < 0 ? "-" : "+") + Math.abs(n - 1);
+  }
+
+  /** Numbers in gt/lt: ASCII decimal, optional sign, fraction and exponent, spaces around. No hex, underscores, Infinity or blank. */
+  static final Pattern NUM = Pattern.compile("[ \\t\\n\\r]*[+-]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \\t\\n\\r]*");
   static Double num(String s) {
-    s = s.trim();
-    if (s.isEmpty()) return null;
-    try { double d = Double.parseDouble(s); return Double.isNaN(d) ? null : d; } catch (NumberFormatException e) { return null; }
+    return NUM.matcher(s).matches() ? Double.parseDouble(s.strip()) : null;
   }
 
   static final Pattern SEM = Pattern.compile("^v?(\\d{1,9})(?:\\.(\\d{1,9}))?(?:\\.(\\d{1,9}))?(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$");
@@ -83,7 +99,7 @@ public final class VallFlags {
     if (x.length == 0 || y.length == 0) return x.length == y.length ? 0 : x.length > 0 ? -1 : 1;
     for (int i = 0; i < Math.min(x.length, y.length); i++) {
       boolean p = DIGITS.matcher(x[i]).matches(), q = DIGITS.matcher(y[i]).matches();
-      if (p && q) { double u = Double.parseDouble(x[i]), w = Double.parseDouble(y[i]); if (u != w) return u < w ? -1 : 1; }
+      if (p && q) { int c = new java.math.BigInteger(x[i]).compareTo(new java.math.BigInteger(y[i])); if (c != 0) return c; }
       else if (p != q) return p ? -1 : 1;
       else if (!x[i].equals(y[i])) return x[i].compareTo(y[i]) < 0 ? -1 : 1;
     }
@@ -96,7 +112,9 @@ public final class VallFlags {
     return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
   }
 
-  /** A time: epoch milliseconds (digits) or ISO "2026-12-24", "2026-12-24T09:00", "…:30.5Z", "…+01:00" (no zone = UTC) -> ms or null. */
+  static int monthDays(int y, int m) { return java.time.YearMonth.of(y, m).lengthOfMonth(); }
+
+  /** A time (every field real: 2027-02-29 or +00:99 is null, never rolled over): epoch milliseconds (digits) or ISO "2026-12-24", "2026-12-24T09:00", "…:30.5Z", "…+01:00" (no zone = UTC) -> ms or null. */
   static Long when(String s) {
     s = s.trim();
     if (s.matches("^\\d{1,15}$")) return Long.parseLong(s);
@@ -104,18 +122,32 @@ public final class VallFlags {
     if (!m.matches()) return null;
     int y = Integer.parseInt(m.group(1)), mo = Integer.parseInt(m.group(2)), d = Integer.parseInt(m.group(3));
     int h = m.group(4) == null ? 0 : Integer.parseInt(m.group(4)), mi = m.group(5) == null ? 0 : Integer.parseInt(m.group(5)), se = m.group(6) == null ? 0 : Integer.parseInt(m.group(6));
-    if (y < 1000 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59) return null;
+    if (y < 1000 || mo < 1 || mo > 12 || d < 1 || d > monthDays(y, mo) || h > 23 || mi > 59 || se > 59) return null;
     long ms = m.group(7) == null ? 0 : Long.parseLong((m.group(7) + "00").substring(0, 3));
     String z = m.group(8);
+    if (z != null && !z.equals("Z") && (Integer.parseInt(z.substring(1, 3)) > 18 || Integer.parseInt(z.substring(4)) > 59)) return null;
     long off = z == null || z.equals("Z") ? 0 : (Long.parseLong(z.substring(1, 3)) * 60 + Long.parseLong(z.substring(4))) * 60000 * (z.charAt(0) == '-' ? -1 : 1);
     return (days(y, mo, 1) + d - 1) * 86400000L + h * 3600000L + mi * 60000L + se * 1000L + ms - off;
   }
 
   private static final Map<String, Optional<Pattern>> RX = new ConcurrentHashMap<>();
+  /** Java's $ also matches before a final line break; in JavaScript it is only the end of the text: \\z outside a class. */
+  static String anchors(String p) {
+    StringBuilder out = new StringBuilder();
+    boolean cls = false;
+    for (int i = 0; i < p.length(); i++) {
+      char c = p.charAt(i);
+      if (c == '\\' && i + 1 < p.length()) { out.append(c).append(p.charAt(++i)); continue; }
+      if (c == '[') cls = true;
+      else if (c == ']') cls = false;
+      if (c == '$' && !cls) out.append("\\z"); else out.append(c);
+    }
+    return out.toString();
+  }
   /** Patterns are checked by the server (no lookaround or backreferences), so every SDK agrees. */
   static Pattern rx(String p) {
     if (RX.size() > 500) RX.clear();
-    return RX.computeIfAbsent(p, k -> { try { return Optional.of(Pattern.compile(k)); } catch (RuntimeException e) { return Optional.empty(); } }).orElse(null);
+    return RX.computeIfAbsent(p, k -> { try { return Optional.of(Pattern.compile(anchors(k))); } catch (RuntimeException e) { return Optional.empty(); } }).orElse(null);
   }
 
   static boolean sv(String a, List<String> v, java.util.function.IntPredicate f) {
@@ -130,6 +162,7 @@ public final class VallFlags {
   /** Condition operators: the attribute is compared as a string; a missing one never matches. */
   public static final Map<String, BiPredicate<String, List<String>>> OPS = Map.ofEntries(
       Map.entry("in", (a, v) -> v.contains(a)),
+      Map.entry("has_any", (a, v) -> v.contains(a)),
       Map.entry("not_in", (a, v) -> !v.contains(a)),
       Map.entry("contains", (a, v) -> v.stream().anyMatch(a::contains)),
       Map.entry("starts_with", (a, v) -> v.stream().anyMatch(a::startsWith)),
@@ -147,15 +180,20 @@ public final class VallFlags {
   @SuppressWarnings("unchecked") static List<Object> list(Object o) { return o instanceof List ? (List<Object>) o : List.of(); }
   static int integer(Object o) { return o instanceof Number n ? n.intValue() : 0; }
   static String text(Object o) { return o instanceof String s && !s.isEmpty() ? s : null; }
-  static boolean present(Object id) { return id != null && !str(id).isEmpty(); }
+  static boolean present(Object id) { String s = str(id); return s != null && !s.isEmpty(); }
 
   static boolean match(Map<String, Object> c, Map<String, Object> ctx) {
-    Object a = ctx.get((String) c.get("attr"));
+    Object x = ctx.get((String) c.get("attr"));
     var op = OPS.get((String) c.get("op"));
-    if (a == null || op == null) return false;
+    if (op == null) return false;
     List<String> vs = new ArrayList<>();
-    for (Object x : list(c.get("values"))) vs.add(String.valueOf(x));
-    return op.test(str(a), vs);
+    for (Object v : list(c.get("values"))) vs.add(String.valueOf(v));
+    if ("has_any".equals(c.get("op")) && (x instanceof Collection<?> || x instanceof Object[])) { // a list attribute (roles, tags)
+      for (Object e : x instanceof Object[] arr ? Arrays.asList(arr) : (Collection<?>) x) { String a = str(e); if (a != null && vs.contains(a)) return true; }
+      return false;
+    }
+    String a = str(x);
+    return a != null && op.test(a, vs);
   }
 
   /** Weighted split [{value, weight}] (whole percents, sum 100) -> index by the bucket of ctx[by]; a missing id gets the first. */
@@ -175,16 +213,23 @@ public final class VallFlags {
   }
 
   /** Evaluate one flag of a ruleset (flags = the ruleset's flags, for prerequisites). */
-  public static Result evaluate(Map<String, Object> f, Map<String, Object> ctx, Map<String, Object> flags) { return evaluate(f, ctx, flags, 0); }
+  public static Result evaluate(Map<String, Object> f, Map<String, Object> ctx, Map<String, Object> flags) { return evaluate(f, ctx, flags, 0, false); }
 
-  static Result evaluate(Map<String, Object> f, Map<String, Object> ctx, Map<String, Object> flags, int depth) {
+  /** held: the context is in the environment's holdout; it applies to this flag and every prerequisite (control value). */
+  static Result evaluate(Map<String, Object> f, Map<String, Object> ctx, Map<String, Object> flags, int depth, boolean held) {
+    Result r = evaluateRaw(f, ctx, flags, depth, held);
+    if (held && f != null && Boolean.TRUE.equals(f.get("exp")) && f.containsKey("control") && exposed(r)) return Result.of(f.get("control"), "holdout");
+    return r;
+  }
+
+  static Result evaluateRaw(Map<String, Object> f, Map<String, Object> ctx, Map<String, Object> flags, int depth, boolean held) {
     if (f == null) return Result.of(null, "missing");
     if (!Boolean.TRUE.equals(f.get("on"))) return Result.of(f.get("default"), "off");
     if (ctx == null) ctx = Map.of();
     if (flags == null) flags = Map.of();
     for (Object po : list(f.get("prereqs"))) {
       Map<String, Object> p = map(po);
-      Result r = depth < 10 ? evaluate(map(flags.get((String) p.get("flag"))), ctx, flags, depth + 1) : Result.of(null, "missing");
+      Result r = depth < 10 ? evaluate(map(flags.get((String) p.get("flag"))), ctx, flags, depth + 1, held) : Result.of(null, "missing");
       if (r.reason.equals("missing") || r.reason.equals("off") || r.reason.equals("prerequisite") || !scalarEq(r.value, p.get("value")))
         return new Result(f.get("default"), "prerequisite", -1, -1, (String) p.get("flag"));
     }
@@ -241,10 +286,7 @@ public final class VallFlags {
   public static Result evaluateIn(Map<String, Object> rs, String key, Map<String, ?> ctx) {
     Map<String, Object> n = normalize(ctx), flags = rs == null ? null : map(rs.get("flags"));
     if (flags == null) flags = Map.of();
-    Map<String, Object> f = map(flags.get(key));
-    Result r = evaluate(f, n, flags);
-    if (f != null && Boolean.TRUE.equals(f.get("exp")) && f.containsKey("control") && exposed(r) && heldOut(map(rs.get("holdout")), n)) return Result.of(f.get("control"), "holdout");
-    return r;
+    return evaluate(map(flags.get(key)), n, flags, 0, heldOut(rs == null ? null : map(rs.get("holdout")), n));
   }
 
   /** A ruleset from a project snapshot (GET /api/v1/snapshots/<project>: {envs: {env: ruleset}}), or the ruleset itself. */

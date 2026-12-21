@@ -49,7 +49,7 @@ class VallFlagsClient(
             c.readTimeout = 10_000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "text/plain")
-            c.setRequestProperty("User-Agent", "vall-flags-kotlin/0.5.0")
+            c.setRequestProperty("User-Agent", "vall-flags-kotlin/0.5.1")
             c.outputStream.use { it.write(Json.write(body).toByteArray()) }
             if (c.responseCode !in 200..299) throw IllegalStateException("flags: $path returned ${c.responseCode}")
             @Suppress("UNCHECKED_CAST")

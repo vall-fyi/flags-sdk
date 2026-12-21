@@ -31,7 +31,7 @@ public sealed record Result(object? Value, string Reason, int Rule = -1, int Spl
 
 public static class Flags
 {
-    public const string Version = "0.5.0";
+    public const string Version = "0.5.1";
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     /// <summary>Stable bucket 0-99 for a flag key and an id (FNV-1a, 32 bit, over UTF-16 code units like JavaScript).</summary>
@@ -43,26 +43,40 @@ public static class Flags
         return (int)(h % 100);
     }
 
-    /// <summary>Like JavaScript's String(): true -> "true", 18.0 -> "18".</summary>
-    public static string Str(object? v) => v switch
+    /// <summary>An attribute as the string conditions compare: strings as they are, booleans "true"/"false", numbers as JavaScript
+    /// writes them (18, 1.5, 1e-7). Anything else (lists, dictionaries, null) isn't a scalar: null, and it never matches.</summary>
+    public static string? Str(object? v) => v switch
     {
-        null => "null",
-        bool b => b ? "true" : "false",
-        double d when !double.IsInfinity(d) && !double.IsNaN(d) && d == Math.Floor(d) && Math.Abs(d) < 1e21 => ((decimal)d).ToString("0", Inv),
-        double d => d.ToString("R", Inv),
-        float f => Str((double)f),
-        IFormattable x => x.ToString(null, Inv),
         string s => s,
-        IDictionary => "[object Object]",
-        IEnumerable e => string.Join(",", e.Cast<object?>().Select(x => x == null ? "" : Str(x))),
-        _ => v.ToString() ?? "",
+        bool b => b ? "true" : "false",
+        long or int or short or byte when Math.Abs(Convert.ToDouble(v, Inv)) < 9007199254740992 => ((IFormattable)v).ToString(null, Inv),
+        double d => double.IsFinite(d) ? JsNum(d) : null,
+        float f => Str((double)f),
+        long or int or ulong or uint or decimal => JsNum(Convert.ToDouble(v, Inv)),
+        _ => null,
     };
 
-    static double? Num(string s)
+    /// <summary>A double written as JavaScript writes numbers, from the shortest round-trip digits ("R").</summary>
+    static string JsNum(double x)
     {
-        s = s.Trim();
-        return s.Length > 0 && double.TryParse(s, NumberStyles.Float, Inv, out var d) && !double.IsNaN(d) ? d : null;
+        if (x == 0) return "0";
+        string t = Math.Abs(x).ToString("R", Inv), m = t, sign = x < 0 ? "-" : "";
+        int e = 0, ei = t.IndexOf('E');
+        if (ei >= 0) { m = t[..ei]; e = int.Parse(t[(ei + 1)..], NumberStyles.AllowLeadingSign, Inv); }
+        int dot = m.IndexOf('.');
+        string i = dot < 0 ? m : m[..dot], all = i + (dot < 0 ? "" : m[(dot + 1)..]), d = all.TrimStart('0');
+        int n = i.Length + e - (all.Length - d.Length); // value = 0.d * 10^n
+        d = d.TrimEnd('0');
+        int k = d.Length;
+        if (k <= n && n <= 21) return sign + d + new string('0', n - k);
+        if (n > 0 && n <= 21) return sign + d[..n] + "." + d[n..];
+        if (n > -6 && n <= 0) return sign + "0." + new string('0', -n) + d;
+        return sign + d[0] + (k > 1 ? "." + d[1..] : "") + "e" + (n - 1 < 0 ? "-" : "+") + Math.Abs(n - 1);
     }
+
+    /// <summary>Numbers in gt/lt: ASCII decimal, optional sign, fraction and exponent, spaces around. No hex, underscores, Infinity or blank.</summary>
+    static readonly Regex NumRx = new(@"^[ \t\n\r]*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*\z", RegexOptions.CultureInvariant);
+    static double? Num(string s) => NumRx.IsMatch(s) ? double.Parse(s.Trim(' ', '\t', '\n', '\r'), NumberStyles.Float, Inv) : null;
 
     static readonly Regex Sem = new(@"^v?([0-9]{1,9})(?:\.([0-9]{1,9}))?(?:\.([0-9]{1,9}))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$", RegexOptions.CultureInvariant);
     static readonly Regex Time = new(@"^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:[T ]([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]{1,3}))?)?(Z|[+-][0-9]{2}:[0-9]{2})?)?$", RegexOptions.CultureInvariant);
@@ -89,7 +103,7 @@ public static class Flags
         for (var i = 0; i < Math.Min(x.Length, y.Length); i++)
         {
             bool p = Digits.IsMatch(x[i]), q = Digits.IsMatch(y[i]);
-            if (p && q) { double u = double.Parse(x[i], Inv), w = double.Parse(y[i], Inv); if (u != w) return u < w ? -1 : 1; }
+            if (p && q) { var c = System.Numerics.BigInteger.Parse(x[i], Inv).CompareTo(System.Numerics.BigInteger.Parse(y[i], Inv)); if (c != 0) return c; }
             else if (p != q) return p ? -1 : 1;
             else if (x[i] != y[i]) return string.CompareOrdinal(x[i], y[i]) < 0 ? -1 : 1;
         }
@@ -103,7 +117,7 @@ public static class Flags
         return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
     }
 
-    /// <summary>A time: epoch milliseconds (digits) or ISO "2026-12-24", "2026-12-24T09:00", "…:30.5Z", "…+01:00" (no zone = UTC) -> ms or null.</summary>
+    /// <summary>A time (every field real: 2027-02-29 or +00:99 is null, never rolled over): epoch milliseconds (digits) or ISO "2026-12-24", "2026-12-24T09:00", "…:30.5Z", "…+01:00" (no zone = UTC) -> ms or null.</summary>
     public static long? When(string s)
     {
         s = s.Trim();
@@ -112,19 +126,36 @@ public static class Flags
         if (!m.Success) return null;
         int G(int i) => m.Groups[i].Success ? int.Parse(m.Groups[i].Value, Inv) : 0;
         int y = G(1), mo = G(2), d = G(3), h = G(4), mi = G(5), se = G(6);
-        if (y < 1000 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59) return null;
+        if (y < 1000 || mo < 1 || mo > 12 || d < 1 || d > DateTime.DaysInMonth(y, mo) || h > 23 || mi > 59 || se > 59) return null;
         long ms = m.Groups[7].Success ? long.Parse((m.Groups[7].Value + "00")[..3], Inv) : 0;
         var z = m.Groups[8].Success ? m.Groups[8].Value : null;
+        if (z is not null and not "Z" && (int.Parse(z.Substring(1, 2), Inv) > 18 || int.Parse(z.Substring(4), Inv) > 59)) return null;
         long off = z is null or "Z" ? 0 : (long.Parse(z.Substring(1, 2), Inv) * 60 + long.Parse(z.Substring(4), Inv)) * 60000 * (z[0] == '-' ? -1 : 1);
         return (Days(y, mo, 1) + d - 1) * 86400000L + h * 3600000L + mi * 60000L + se * 1000L + ms - off;
     }
 
     static readonly ConcurrentDictionary<string, Regex?> Rx = new();
+    /// <summary>.NET's $ also matches before a final newline; in JavaScript it is only the end of the text: \z outside a class.</summary>
+    static string Anchors(string p)
+    {
+        var o = new StringBuilder();
+        var cls = false;
+        for (var i = 0; i < p.Length; i++)
+        {
+            var c = p[i];
+            if (c == '\\' && i + 1 < p.Length) { o.Append(c).Append(p[++i]); continue; }
+            if (c == '[') cls = true;
+            else if (c == ']') cls = false;
+            if (c == '$' && !cls) o.Append(@"\z"); else o.Append(c);
+        }
+        return o.ToString();
+    }
+
     /// <summary>Patterns are checked by the server (no lookaround or backreferences); ECMAScript mode keeps \d and \w ASCII as in JS.</summary>
     static Regex? Pattern(string p)
     {
         if (Rx.Count > 500) Rx.Clear();
-        return Rx.GetOrAdd(p, k => { try { return new Regex(k, RegexOptions.ECMAScript | RegexOptions.CultureInvariant); } catch (ArgumentException) { try { return new Regex(k, RegexOptions.CultureInvariant); } catch (ArgumentException) { return null; } } });
+        return Rx.GetOrAdd(Anchors(p), k => { try { return new Regex(k, RegexOptions.ECMAScript | RegexOptions.CultureInvariant); } catch (ArgumentException) { try { return new Regex(k, RegexOptions.CultureInvariant); } catch (ArgumentException) { return null; } } });
     }
 
     static bool Sv(string a, IList<string> v, Func<int, bool> f) { var x = Semver(a); var y = v.Count > 0 ? Semver(v[0]) : null; return x != null && y != null && f(SemverCmp(x, y)); }
@@ -134,6 +165,7 @@ public static class Flags
     public static readonly IReadOnlyDictionary<string, Func<string, IList<string>, bool>> Ops = new Dictionary<string, Func<string, IList<string>, bool>>
     {
         ["in"] = (a, v) => v.Contains(a),
+        ["has_any"] = (a, v) => v.Contains(a),
         ["not_in"] = (a, v) => !v.Contains(a),
         ["contains"] = (a, v) => v.Any(x => a.Contains(x, StringComparison.Ordinal)),
         ["starts_with"] = (a, v) => v.Any(x => a.StartsWith(x, StringComparison.Ordinal)),
@@ -153,19 +185,24 @@ public static class Flags
     static int Int(object? o) => o switch { long l => (int)l, double d => (int)d, int i => i, _ => 0 };
     static string? Text(object? o) => o is string s && s.Length > 0 ? s : null;
     static object? Get(IDictionary<string, object?>? m, string k) => m != null && m.TryGetValue(k, out var v) ? v : null;
-    internal static bool Present(object? id) => id != null && Str(id) != "";
+    internal static bool Present(object? id) => !string.IsNullOrEmpty(Str(id));
 
     static bool Match(Dictionary<string, object?> c, IDictionary<string, object?> ctx)
     {
-        var a = Get(ctx, (string)c["attr"]!);
-        return a != null && Ops.TryGetValue((string)c["op"]!, out var op) && op(Str(a), List(Get(c, "values")).Select(x => x as string ?? Str(x)).ToList());
+        var x = Get(ctx, (string)c["attr"]!);
+        if (!Ops.TryGetValue((string)c["op"]!, out var op)) return false;
+        var vs = List(Get(c, "values")).Select(v => v as string ?? Str(v) ?? "").ToList();
+        // has_any: a list attribute (roles, tags) with one item among the values
+        if ((string)c["op"]! == "has_any" && x is IEnumerable e and not string and not IDictionary) return e.Cast<object?>().Any(i => Str(i) is string a && vs.Contains(a));
+        var s = Str(x);
+        return s != null && op(s, vs);
     }
 
     static int Pick(List<object?> split, string key, IDictionary<string, object?> ctx, string? by)
     {
         var id = Get(ctx, by ?? "userId");
         if (!Present(id)) return 0;
-        int b = Bucket(key, Str(id)), n = 0;
+        int b = Bucket(key, Str(id)!), n = 0;
         for (var i = 0; i < split.Count; i++) if (b < (n += Int(Get(Map(split[i]), "weight")))) return i;
         return split.Count - 1;
     }
@@ -179,7 +216,15 @@ public static class Flags
     }
 
     /// <summary>Evaluate one flag of a ruleset (flags = the ruleset's flags, for prerequisites).</summary>
-    public static Result Evaluate(Dictionary<string, object?>? f, IDictionary<string, object?>? ctx = null, Dictionary<string, object?>? flags = null, int depth = 0)
+    /// <param name="held">The context is in the environment's holdout: it applies to this flag and every prerequisite, so a flag in a
+    /// running experiment that would count the person serves its control value.</param>
+    public static Result Evaluate(Dictionary<string, object?>? f, IDictionary<string, object?>? ctx = null, Dictionary<string, object?>? flags = null, int depth = 0, bool held = false)
+    {
+        var r = EvaluateRaw(f, ctx, flags, depth, held);
+        return held && f != null && Get(f, "exp") is true && f.ContainsKey("control") && Exposed(r) ? new(f["control"], "holdout") : r;
+    }
+
+    static Result EvaluateRaw(Dictionary<string, object?>? f, IDictionary<string, object?>? ctx, Dictionary<string, object?>? flags, int depth, bool held)
     {
         if (f == null) return new(null, "missing");
         if (Get(f, "on") is not true) return new(Get(f, "default"), "off");
@@ -188,7 +233,7 @@ public static class Flags
         foreach (var po in List(Get(f, "prereqs")))
         {
             var p = Map(po)!;
-            var r = depth < 10 ? Evaluate(Map(Get(flags, (string)p["flag"]!)), ctx, flags, depth + 1) : new Result(null, "missing");
+            var r = depth < 10 ? Evaluate(Map(Get(flags, (string)p["flag"]!)), ctx, flags, depth + 1, held) : new Result(null, "missing");
             if (r.Reason is "missing" or "off" or "prerequisite" || !ScalarEq(r.Value, Get(p, "value"))) return new(Get(f, "default"), "prerequisite", Prerequisite: (string)p["flag"]!);
         }
         var key = (string)f["key"]!;
@@ -207,7 +252,7 @@ public static class Flags
         var rollout = Int(Get(f, "rollout"));
         if (rollout >= 100) return new(Get(f, "value"), "on");
         var id = Get(ctx, by ?? "userId");
-        return Present(id) && Bucket(key, Str(id)) < rollout ? new(Get(f, "value"), "rollout_in") : new(Get(f, "default"), "rollout_out");
+        return Present(id) && Bucket(key, Str(id)!) < rollout ? new(Get(f, "value"), "rollout_in") : new(Get(f, "default"), "rollout_out");
     }
 
     /// <summary>Experiments count people in a split or a rollout (fixed rules and targets don't).</summary>
@@ -237,17 +282,14 @@ public static class Flags
 
     /// <summary>Is this (normalized) context in the environment's holdout? By userId, in its own bucket.</summary>
     public static bool HeldOut(Dictionary<string, object?>? h, IDictionary<string, object?> ctx) =>
-        h != null && Present(Get(ctx, "userId")) && Bucket("holdout:" + Str(Get(h, "id")), Str(ctx["userId"])) < Int(Get(h, "percent"));
+        h != null && Present(Get(ctx, "userId")) && Bucket("holdout:" + Str(Get(h, "id")), Str(ctx["userId"])!) < Int(Get(h, "percent"));
 
     /// <summary>Evaluate a flag of a whole ruleset ({holdout?, flags}) for a flat or nested context: normalize, evaluate, holdout.</summary>
     public static Result EvaluateIn(Dictionary<string, object?>? rs, string key, IDictionary<string, object?>? ctx)
     {
         var n = Normalize(ctx);
         var flags = Map(Get(rs, "flags")) ?? new Dictionary<string, object?>();
-        var f = Map(Get(flags, key));
-        var r = Evaluate(f, n, flags);
-        if (f != null && Get(f, "exp") is true && f.ContainsKey("control") && Exposed(r) && HeldOut(Map(Get(rs, "holdout")), n)) return new(f["control"], "holdout");
-        return r;
+        return Evaluate(Map(Get(flags, key)), n, flags, 0, HeldOut(Map(Get(rs, "holdout")), n));
     }
 
     /// <summary>A ruleset from a project snapshot (GET /api/v1/snapshots/&lt;project&gt;: {envs: {env: ruleset}}), or the ruleset itself.</summary>

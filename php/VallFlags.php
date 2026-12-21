@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 namespace VallFlags;
 
-const VERSION = "0.5.0";
+const VERSION = "0.5.1";
 
 /** Stable bucket 0-99 for a flag key and an id (FNV-1a, 32 bit, over UTF-16 code units like JavaScript). */
 function bucket(string $key, string $id): int {
@@ -32,23 +32,39 @@ function bucket(string $key, string $id): int {
     return $h % 100;
 }
 
-/** Like JavaScript's String(): true -> "true", 18.0 -> "18". */
-function str(mixed $v): string {
-    if ($v === true) return "true";
-    if ($v === false) return "false";
-    if ($v === null) return "null";
-    if (is_float($v)) {
-        if (is_finite($v) && floor($v) == $v && abs($v) < 1e21) return number_format($v, 0, ".", "");
-        return is_finite($v) ? (string)json_encode($v) : (is_nan($v) ? "NaN" : ($v > 0 ? "Infinity" : "-Infinity"));
-    }
-    if (is_array($v)) return array_is_list($v) ? implode(",", array_map(fn($x) => $x === null ? "" : str($x), $v)) : "[object Object]";
-    return (string)$v;
+/**
+ * An attribute as the string conditions compare: strings as they are, booleans "true"/"false", numbers as JavaScript writes
+ * them (18, 1.5, 1e-7). Anything else (arrays, null) isn't a scalar: null, and it never matches.
+ */
+function str(mixed $v): ?string {
+    if (is_string($v)) return $v;
+    if (is_bool($v)) return $v ? "true" : "false";
+    if (is_int($v)) return abs($v) < 2 ** 53 ? (string)$v : jsNum((float)$v);
+    if (is_float($v)) return is_finite($v) ? jsNum($v) : null;
+    return null;
 }
 
+/** A float written as JavaScript writes numbers, from the shortest round-trip digits (serialize_precision -1). */
+function jsNum(float $x): string {
+    if ($x == 0) return "0";
+    $t = strtolower(var_export(abs($x), true));
+    [$m, $e] = array_pad(explode("e", $t), 2, "0");
+    [$i, $f] = array_pad(explode(".", $m), 2, "");
+    $all = $i . $f;
+    $d = ltrim($all, "0");
+    $n = strlen($i) + (int)$e - (strlen($all) - strlen($d)); // value = 0.d * 10**n
+    $d = rtrim($d, "0");
+    $k = strlen($d);
+    $sign = $x < 0 ? "-" : "";
+    if ($k <= $n && $n <= 21) return $sign . $d . str_repeat("0", $n - $k);
+    if ($n > 0 && $n <= 21) return $sign . substr($d, 0, $n) . "." . substr($d, $n);
+    if ($n > -6 && $n <= 0) return $sign . "0." . str_repeat("0", -$n) . $d;
+    return $sign . $d[0] . ($k > 1 ? "." . substr($d, 1) : "") . "e" . ($n - 1 < 0 ? "-" : "+") . abs($n - 1);
+}
+
+/** Numbers in gt/lt: ASCII decimal, optional sign, fraction and exponent, spaces around. No hex, underscores, INF or blank. */
 function num(string $s): ?float {
-    $s = trim($s);
-    if ($s === "" || !is_numeric($s)) return null;
-    return (float)$s;
+    return preg_match('/^[ \t\n\r]*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*$/D', $s) ? (float)trim($s, " \t\n\r") : null;
 }
 
 const SEM = '/^v?(\d{1,9})(?:\.(\d{1,9}))?(?:\.(\d{1,9}))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/D';
@@ -68,7 +84,10 @@ function semverCmp(array $a, array $b): int {
     for ($i = 0; $i < min(count($x), count($y)); $i++) {
         $p = (bool)preg_match('/^\d+$/D', $x[$i]);
         $q = (bool)preg_match('/^\d+$/D', $y[$i]);
-        if ($p && $q) { if ((float)$x[$i] != (float)$y[$i]) return (float)$x[$i] < (float)$y[$i] ? -1 : 1; }
+        if ($p && $q) { // whole numbers of any length: fewer digits first, then digit by digit
+            [$u, $w] = [ltrim($x[$i], "0"), ltrim($y[$i], "0")];
+            if ($u !== $w) return strlen($u) !== strlen($w) ? (strlen($u) < strlen($w) ? -1 : 1) : (strcmp($u, $w) < 0 ? -1 : 1);
+        }
         elseif ($p !== $q) return $p ? -1 : 1;
         elseif ($x[$i] !== $y[$i]) return strcmp($x[$i], $y[$i]) < 0 ? -1 : 1;
     }
@@ -83,7 +102,7 @@ function days(int $y, int $m, int $d): int {
     return $era * 146097 + $yoe * 365 + intdiv($yoe, 4) - intdiv($yoe, 100) + $doy - 719468;
 }
 
-/** A time: epoch milliseconds (digits) or ISO "2026-12-24", "2026-12-24T09:00", "…:30.5Z", "…+01:00" (no zone = UTC) -> ms or null. */
+/** A time (every field real: 2027-02-29 or +00:99 is null, never rolled over): epoch milliseconds (digits) or ISO "2026-12-24", "2026-12-24T09:00", "…:30.5Z", "…+01:00" (no zone = UTC) -> ms or null. */
 function when(string $s): ?int {
     $s = trim($s);
     if (preg_match('/^\d{1,15}$/D', $s)) return (int)$s;
@@ -91,19 +110,23 @@ function when(string $s): ?int {
     $g = fn($i) => isset($m[$i]) && $m[$i] !== "" ? $m[$i] : null;
     [$y, $mo, $d] = [(int)$m[1], (int)$m[2], (int)$m[3]];
     [$h, $mi, $se] = [(int)($g(4) ?? 0), (int)($g(5) ?? 0), (int)($g(6) ?? 0)];
-    if ($y < 1000 || $mo < 1 || $mo > 12 || $d < 1 || $d > 31 || $h > 23 || $mi > 59 || $se > 59) return null;
+    if ($y < 1000 || $mo < 1 || $mo > 12 || !checkdate($mo, $d, $y) || $h > 23 || $mi > 59 || $se > 59) return null;
     $ms = $g(7) !== null ? (int)substr($g(7) . "00", 0, 3) : 0;
     $z = $g(8);
+    if ($z !== null && $z !== "Z" && ((int)substr($z, 1, 2) > 18 || (int)substr($z, 4, 2) > 59)) return null;
     $off = $z !== null && $z !== "Z" ? ((int)substr($z, 1, 2) * 60 + (int)substr($z, 4, 2)) * 60000 * ($z[0] === "-" ? -1 : 1) : 0;
     return (days($y, $mo, 1) + $d - 1) * 86400000 + $h * 3600000 + $mi * 60000 + $se * 1000 + $ms - $off;
 }
 
-/** Patterns are checked by the server (no lookaround or backreferences), so JS, Go, Python and PCRE agree. */
+/**
+ * Patterns are checked by the server (no lookaround or backreferences), so JS, Go, Python and PCRE agree. (*UTF) without
+ * the u modifier keeps \w and \d ASCII as in JavaScript (u also turns on Unicode classes); D: $ is only the end of the text.
+ */
 function rxMatch(string $p, string $a): bool {
     static $cache = [];
     if (!array_key_exists($p, $cache)) {
         if (count($cache) > 500) $cache = [];
-        $d = "\x01" . str_replace("\x01", "", $p) . "\x01u";
+        $d = "\x01(*UTF)" . str_replace("\x01", "", $p) . "\x01D";
         $cache[$p] = @preg_match($d, "") === false ? null : $d;
     }
     return $cache[$p] !== null && preg_match($cache[$p], $a) === 1;
@@ -112,6 +135,7 @@ function rxMatch(string $p, string $a): bool {
 function op(string $op, string $a, array $v): ?bool {
     switch ($op) {
         case "in": return in_array($a, $v, true);
+        case "has_any": return in_array($a, $v, true);
         case "not_in": return !in_array($a, $v, true);
         case "contains": foreach ($v as $x) if (str_contains($a, $x)) return true; return false;
         case "starts_with": foreach ($v as $x) if (str_starts_with($a, $x)) return true; return false;
@@ -125,7 +149,7 @@ function op(string $op, string $a, array $v): ?bool {
     return null;
 }
 
-function present(mixed $id): bool { return $id !== null && str($id) !== ""; }
+function present(mixed $id): bool { $s = str($id); return $s !== null && $s !== ""; }
 
 /** Weighted split [{value, weight}] (whole percents, sum 100) -> index by the bucket of ctx[by]; a missing id gets the first. */
 function pick(array $split, string $key, array $ctx, ?string $by): int {
@@ -148,18 +172,31 @@ function scalarEq(mixed $a, mixed $b): bool {
  * Evaluate one flag of a ruleset ($flags = the ruleset's flags, for prerequisites). Returns ["value", "reason"[, "rule"][, "split"]
  * [, "prerequisite"]]; reason: missing, off, prerequisite, rule, split, on, rollout_in, rollout_out.
  */
-function evaluate(?array $f, array $ctx = [], array $flags = [], int $depth = 0): array {
+function evaluate(?array $f, array $ctx = [], array $flags = [], int $depth = 0, bool $held = false): array {
+    // $held: the context is in the environment's holdout (see evaluateIn); it applies to this flag and every prerequisite,
+    // so a flag in a running experiment that would count the person serves its control value.
+    $r = evaluateRaw($f, $ctx, $flags, $depth, $held);
+    if ($held && $f && !empty($f["exp"]) && array_key_exists("control", $f) && exposed($r)) return ["value" => $f["control"], "reason" => "holdout"];
+    return $r;
+}
+
+function evaluateRaw(?array $f, array $ctx, array $flags, int $depth, bool $held): array {
     if (!$f) return ["value" => null, "reason" => "missing"];
     if (!$f["on"]) return ["value" => $f["default"] ?? null, "reason" => "off"];
     foreach ($f["prereqs"] ?? [] as $p) {
-        $r = $depth < 10 ? evaluate($flags[$p["flag"]] ?? null, $ctx, $flags, $depth + 1) : ["reason" => "missing"];
+        $r = $depth < 10 ? evaluate($flags[$p["flag"]] ?? null, $ctx, $flags, $depth + 1, $held) : ["reason" => "missing"];
         if (in_array($r["reason"], ["missing", "off", "prerequisite"], true) || !scalarEq($r["value"] ?? null, $p["value"]))
             return ["value" => $f["default"] ?? null, "reason" => "prerequisite", "prerequisite" => $p["flag"]];
     }
     foreach ($f["rules"] ?? [] as $i => $r) {
         foreach ($r["conditions"] as $c) {
-            $a = $ctx[$c["attr"]] ?? null;
-            if ($a === null || !op($c["op"], str($a), $c["values"] ?? [])) continue 2;
+            $x = $ctx[$c["attr"]] ?? null;
+            if ($c["op"] === "has_any" && is_array($x) && array_is_list($x)) { // a list attribute (roles, tags): one item among the values
+                foreach ($x as $e) { $a = str($e); if ($a !== null && in_array($a, $c["values"] ?? [], true)) continue 2; }
+                continue 2;
+            }
+            $a = str($x);
+            if ($a === null || !op($c["op"], $a, $c["values"] ?? [])) continue 2;
         }
         if (!empty($r["split"])) {
             $j = pick($r["split"], $f["key"], $ctx, ($r["by"] ?? "") ?: ($f["rolloutBy"] ?? null));
@@ -216,11 +253,7 @@ function heldOut(?array $h, array $ctx): bool {
 function evaluateIn(array $rs, string $key, array $ctx = []): array {
     $n = normalize($ctx);
     $flags = $rs["flags"] ?? [];
-    $f = $flags[$key] ?? null;
-    $r = evaluate($f, $n, $flags);
-    if ($f && !empty($f["exp"]) && array_key_exists("control", $f) && exposed($r) && heldOut($rs["holdout"] ?? null, $n))
-        return ["value" => $f["control"], "reason" => "holdout"];
-    return $r;
+    return evaluate($flags[$key] ?? null, $n, $flags, 0, heldOut($rs["holdout"] ?? null, $n));
 }
 
 /** A ruleset from a project snapshot (GET /api/v1/snapshots/<project>: ["envs" => [env => ruleset]]), or the ruleset itself. */

@@ -367,6 +367,654 @@
      "serve": "after"
     }
    ]
+  },
+  "ops": {
+   "key": "ops",
+   "type": "string",
+   "on": true,
+   "value": "none",
+   "default": "off",
+   "rollout": 100,
+   "rules": [
+    {
+     "conditions": [
+      {
+       "attr": "a0",
+       "op": "matches",
+       "values": [
+        "^\\w+$"
+       ]
+      }
+     ],
+     "serve": "r0"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a1",
+       "op": "matches",
+       "values": [
+        "^\\w+$"
+       ]
+      }
+     ],
+     "serve": "r1"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a2",
+       "op": "matches",
+       "values": [
+        "^\\d+$"
+       ]
+      }
+     ],
+     "serve": "r2"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a3",
+       "op": "matches",
+       "values": [
+        "^ok$"
+       ]
+      }
+     ],
+     "serve": "r3"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a4",
+       "op": "matches",
+       "values": [
+        "^ok$"
+       ]
+      }
+     ],
+     "serve": "r4"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a5",
+       "op": "matches",
+       "values": [
+        "^ok"
+       ]
+      }
+     ],
+     "serve": "r5"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a6",
+       "op": "matches",
+       "values": [
+        "ok$"
+       ]
+      }
+     ],
+     "serve": "r6"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a7",
+       "op": "matches",
+       "values": [
+        "a\\$b"
+       ]
+      }
+     ],
+     "serve": "r7"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a8",
+       "op": "matches",
+       "values": [
+        "a[$]"
+       ]
+      }
+     ],
+     "serve": "r8"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a9",
+       "op": "matches",
+       "values": [
+        "a[$\\n]$"
+       ]
+      }
+     ],
+     "serve": "r9"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a10",
+       "op": "lt",
+       "values": [
+        "1"
+       ]
+      }
+     ],
+     "serve": "r10"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a11",
+       "op": "lt",
+       "values": [
+        "1"
+       ]
+      }
+     ],
+     "serve": "r11"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a12",
+       "op": "gt",
+       "values": [
+        "999"
+       ]
+      }
+     ],
+     "serve": "r12"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a13",
+       "op": "gt",
+       "values": [
+        "10"
+       ]
+      }
+     ],
+     "serve": "r13"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a14",
+       "op": "gt",
+       "values": [
+        "1"
+       ]
+      }
+     ],
+     "serve": "r14"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a15",
+       "op": "gt",
+       "values": [
+        "4"
+       ]
+      }
+     ],
+     "serve": "r15"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a16",
+       "op": "gt",
+       "values": [
+        "999"
+       ]
+      }
+     ],
+     "serve": "r16"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a17",
+       "op": "lt",
+       "values": [
+        "1"
+       ]
+      }
+     ],
+     "serve": "r17"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a18",
+       "op": "gt",
+       "values": [
+        "4.9"
+       ]
+      }
+     ],
+     "serve": "r18"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a19",
+       "op": "gt",
+       "values": [
+        "-2"
+       ]
+      }
+     ],
+     "serve": "r19"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a20",
+       "op": "gt",
+       "values": [
+        "2"
+       ]
+      }
+     ],
+     "serve": "r20"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a21",
+       "op": "gt",
+       "values": [
+        "1"
+       ]
+      }
+     ],
+     "serve": "r21"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a22",
+       "op": "lt",
+       "values": [
+        "1"
+       ]
+      }
+     ],
+     "serve": "r22"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a23",
+       "op": "gt",
+       "values": [
+        "17"
+       ]
+      }
+     ],
+     "serve": "r23"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a24",
+       "op": "gt",
+       "values": [
+        "0"
+       ]
+      }
+     ],
+     "serve": "r24"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a25",
+       "op": "in",
+       "values": [
+        "1e-7"
+       ]
+      }
+     ],
+     "serve": "r25"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a26",
+       "op": "in",
+       "values": [
+        "1.5e+21"
+       ]
+      }
+     ],
+     "serve": "r26"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a27",
+       "op": "in",
+       "values": [
+        "1e+21"
+       ]
+      }
+     ],
+     "serve": "r27"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a28",
+       "op": "in",
+       "values": [
+        "123456789012345680000"
+       ]
+      }
+     ],
+     "serve": "r28"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a29",
+       "op": "in",
+       "values": [
+        "0.000001"
+       ]
+      }
+     ],
+     "serve": "r29"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a30",
+       "op": "in",
+       "values": [
+        "-0.5"
+       ]
+      }
+     ],
+     "serve": "r30"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a31",
+       "op": "in",
+       "values": [
+        "18"
+       ]
+      }
+     ],
+     "serve": "r31"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a32",
+       "op": "in",
+       "values": [
+        "0.1"
+       ]
+      }
+     ],
+     "serve": "r32"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a33",
+       "op": "in",
+       "values": [
+        "true"
+       ]
+      }
+     ],
+     "serve": "r33"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a34",
+       "op": "in",
+       "values": [
+        "A,B"
+       ]
+      }
+     ],
+     "serve": "r34"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a35",
+       "op": "contains",
+       "values": [
+        "beta"
+       ]
+      }
+     ],
+     "serve": "r35"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a36",
+       "op": "not_in",
+       "values": [
+        "B"
+       ]
+      }
+     ],
+     "serve": "r36"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a37",
+       "op": "in",
+       "values": [
+        "[object Object]"
+       ]
+      }
+     ],
+     "serve": "r37"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a38",
+       "op": "semver_eq",
+       "values": [
+        "1.0.0-9007199254740993"
+       ]
+      }
+     ],
+     "serve": "r38"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a39",
+       "op": "semver_gt",
+       "values": [
+        "1.0.0-9007199254740992"
+       ]
+      }
+     ],
+     "serve": "r39"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a40",
+       "op": "semver_lt",
+       "values": [
+        "1.0.0-100000000000000000000"
+       ]
+      }
+     ],
+     "serve": "r40"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a41",
+       "op": "semver_eq",
+       "values": [
+        "1.0.0-1"
+       ]
+      }
+     ],
+     "serve": "r41"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a42",
+       "op": "before",
+       "values": [
+        "2030-01-01"
+       ]
+      }
+     ],
+     "serve": "r42"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a43",
+       "op": "before",
+       "values": [
+        "2030-01-01"
+       ]
+      }
+     ],
+     "serve": "r43"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a44",
+       "op": "after",
+       "values": [
+        "2020-01-01"
+       ]
+      }
+     ],
+     "serve": "r44"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a45",
+       "op": "after",
+       "values": [
+        "2020-01-01"
+       ]
+      }
+     ],
+     "serve": "r45"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a46",
+       "op": "after",
+       "values": [
+        "2020-01-01"
+       ]
+      }
+     ],
+     "serve": "r46"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a47",
+       "op": "before",
+       "values": [
+        "2030-01-01"
+       ]
+      }
+     ],
+     "serve": "r47"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a48",
+       "op": "before",
+       "values": [
+        "2030-01-01"
+       ]
+      }
+     ],
+     "serve": "r48"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a49",
+       "op": "before",
+       "values": [
+        "2030-01-01"
+       ]
+      }
+     ],
+     "serve": "r49"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a50",
+       "op": "has_any",
+       "values": [
+        "admin",
+        "owner"
+       ]
+      }
+     ],
+     "serve": "r50"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a51",
+       "op": "has_any",
+       "values": [
+        "1",
+        "true"
+       ]
+      }
+     ],
+     "serve": "r51"
+    },
+    {
+     "conditions": [
+      {
+       "attr": "a52",
+       "op": "has_any",
+       "values": [
+        "A,B"
+       ]
+      }
+     ],
+     "serve": "r52"
+    }
+   ]
   }
  },
  "cases": [
@@ -995,9 +1643,8 @@
     "signup": "2026-02-31"
    },
    "expect": {
-    "value": "after",
-    "reason": "rule",
-    "rule": 5
+    "value": "none",
+    "reason": "on"
    }
   },
   {
@@ -1025,6 +1672,659 @@
    "flag": "rich-ops",
    "ctx": {
     "signup": "yesterday"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a0": "café"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a1": "東京"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a2": "١٢"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a3": "ok\n"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a4": "ok"
+   },
+   "expect": {
+    "value": "r4",
+    "reason": "rule",
+    "rule": 4
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a5": "a\nok"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a6": "x-ok"
+   },
+   "expect": {
+    "value": "r6",
+    "reason": "rule",
+    "rule": 6
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a7": "a$b"
+   },
+   "expect": {
+    "value": "r7",
+    "reason": "rule",
+    "rule": 7
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a8": "a$"
+   },
+   "expect": {
+    "value": "r8",
+    "reason": "rule",
+    "rule": 8
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a9": "a\n"
+   },
+   "expect": {
+    "value": "r9",
+    "reason": "rule",
+    "rule": 9
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a10": " "
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a11": ""
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a12": "1_000"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a13": "0x10"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a14": "Infinity"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a15": " 5 "
+   },
+   "expect": {
+    "value": "r15",
+    "reason": "rule",
+    "rule": 15
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a16": "1e3"
+   },
+   "expect": {
+    "value": "r16",
+    "reason": "rule",
+    "rule": 16
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a17": ".5"
+   },
+   "expect": {
+    "value": "r17",
+    "reason": "rule",
+    "rule": 17
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a18": "5."
+   },
+   "expect": {
+    "value": "r18",
+    "reason": "rule",
+    "rule": 18
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a19": "-1"
+   },
+   "expect": {
+    "value": "r19",
+    "reason": "rule",
+    "rule": 19
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a20": "+3"
+   },
+   "expect": {
+    "value": "r20",
+    "reason": "rule",
+    "rule": 20
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a21": "١٢"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a22": 0.5
+   },
+   "expect": {
+    "value": "r22",
+    "reason": "rule",
+    "rule": 22
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a23": 18
+   },
+   "expect": {
+    "value": "r23",
+    "reason": "rule",
+    "rule": 23
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a24": true
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a25": 1e-07
+   },
+   "expect": {
+    "value": "r25",
+    "reason": "rule",
+    "rule": 25
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a26": 1.5e+21
+   },
+   "expect": {
+    "value": "r26",
+    "reason": "rule",
+    "rule": 26
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a27": 1e+21
+   },
+   "expect": {
+    "value": "r27",
+    "reason": "rule",
+    "rule": 27
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a28": 123456789012345680000
+   },
+   "expect": {
+    "value": "r28",
+    "reason": "rule",
+    "rule": 28
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a29": 1e-06
+   },
+   "expect": {
+    "value": "r29",
+    "reason": "rule",
+    "rule": 29
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a30": -0.5
+   },
+   "expect": {
+    "value": "r30",
+    "reason": "rule",
+    "rule": 30
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a31": 18
+   },
+   "expect": {
+    "value": "r31",
+    "reason": "rule",
+    "rule": 31
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a32": 0.1
+   },
+   "expect": {
+    "value": "r32",
+    "reason": "rule",
+    "rule": 32
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a33": true
+   },
+   "expect": {
+    "value": "r33",
+    "reason": "rule",
+    "rule": 33
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a34": [
+     "A",
+     "B"
+    ]
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a35": [
+     "beta",
+     "x"
+    ]
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a36": [
+     "A"
+    ]
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a37": {
+     "a": 1
+    }
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a38": "1.0.0-9007199254740992"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a39": "1.0.0-9007199254740993"
+   },
+   "expect": {
+    "value": "r39",
+    "reason": "rule",
+    "rule": 39
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a40": "1.0.0-99999999999999999999"
+   },
+   "expect": {
+    "value": "r40",
+    "reason": "rule",
+    "rule": 40
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a41": "1.0.0-01"
+   },
+   "expect": {
+    "value": "r41",
+    "reason": "rule",
+    "rule": 41
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a42": "2027-02-29"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a43": "2028-02-29"
+   },
+   "expect": {
+    "value": "r43",
+    "reason": "rule",
+    "rule": 43
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a44": "2027-01-01T10:00+00:99"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a45": "2027-01-01T10:00+19:00"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a46": "2027-01-01T10:00+14:00"
+   },
+   "expect": {
+    "value": "r46",
+    "reason": "rule",
+    "rule": 46
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a47": "2027-04-31"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a48": "1900-02-29"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a49": "2000-02-29"
+   },
+   "expect": {
+    "value": "r49",
+    "reason": "rule",
+    "rule": 49
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a50": [
+     "viewer",
+     "owner"
+    ]
+   },
+   "expect": {
+    "value": "r50",
+    "reason": "rule",
+    "rule": 50
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a50": [
+     "viewer"
+    ]
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a50": "admin"
+   },
+   "expect": {
+    "value": "r50",
+    "reason": "rule",
+    "rule": 50
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a50": []
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a50": "Admin"
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a51": [
+     1,
+     false
+    ]
+   },
+   "expect": {
+    "value": "r51",
+    "reason": "rule",
+    "rule": 51
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a51": [
+     "x",
+     {
+      "a": 1
+     },
+     true
+    ]
+   },
+   "expect": {
+    "value": "r51",
+    "reason": "rule",
+    "rule": 51
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a51": [
+     [
+      1
+     ]
+    ]
+   },
+   "expect": {
+    "value": "none",
+    "reason": "on"
+   }
+  },
+  {
+   "flag": "ops",
+   "ctx": {
+    "a52": [
+     "A",
+     "B"
+    ]
    },
    "expect": {
     "value": "none",
@@ -1300,6 +2600,34 @@
      "rollout": 50,
      "rolloutBy": "organization.key",
      "rules": []
+    },
+    "exp-gate": {
+     "key": "exp-gate",
+     "type": "boolean",
+     "on": true,
+     "value": true,
+     "default": false,
+     "rollout": 50,
+     "rolloutBy": "userId",
+     "rules": [],
+     "exp": true,
+     "control": false
+    },
+    "needs-gate": {
+     "key": "needs-gate",
+     "type": "boolean",
+     "on": true,
+     "value": true,
+     "default": false,
+     "rollout": 100,
+     "rolloutBy": "userId",
+     "rules": [],
+     "prereqs": [
+      {
+       "flag": "exp-gate",
+       "value": true
+      }
+     ]
     }
    }
   },
@@ -1917,6 +3245,89 @@
     "ctx": {},
     "expect": {
      "reason": "missing"
+    }
+   },
+   {
+    "flag": "exp-gate",
+    "ctx": {
+     "userId": "g0"
+    },
+    "expect": {
+     "value": false,
+     "reason": "rollout_out"
+    }
+   },
+   {
+    "flag": "needs-gate",
+    "ctx": {
+     "userId": "g0"
+    },
+    "expect": {
+     "value": false,
+     "reason": "prerequisite",
+     "prerequisite": "exp-gate"
+    }
+   },
+   {
+    "flag": "exp-gate",
+    "ctx": {
+     "userId": "g1"
+    },
+    "expect": {
+     "value": true,
+     "reason": "rollout_in"
+    }
+   },
+   {
+    "flag": "needs-gate",
+    "ctx": {
+     "userId": "g1"
+    },
+    "expect": {
+     "value": true,
+     "reason": "on"
+    }
+   },
+   {
+    "flag": "exp-gate",
+    "ctx": {
+     "userId": "g2"
+    },
+    "expect": {
+     "value": false,
+     "reason": "holdout"
+    }
+   },
+   {
+    "flag": "needs-gate",
+    "ctx": {
+     "userId": "g2"
+    },
+    "expect": {
+     "value": false,
+     "reason": "prerequisite",
+     "prerequisite": "exp-gate"
+    }
+   },
+   {
+    "flag": "exp-gate",
+    "ctx": {
+     "userId": "g3"
+    },
+    "expect": {
+     "value": false,
+     "reason": "holdout"
+    }
+   },
+   {
+    "flag": "needs-gate",
+    "ctx": {
+     "userId": "g3"
+    },
+    "expect": {
+     "value": false,
+     "reason": "prerequisite",
+     "prerequisite": "exp-gate"
     }
    }
   ]

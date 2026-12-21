@@ -1,6 +1,6 @@
 {
   "name": "@vall.fyi/flags",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "vAll Flags SDK: local evaluation of feature flags and remote config, pushed updates, no dependencies. The CLI is `vall flags` (@vall.fyi/cli).",
   "type": "module",
   "main": "index.js",

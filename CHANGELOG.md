@@ -1,0 +1,27 @@
+# Changelog
+
+All SDKs share one version. JavaScript, Python and Go are also served by Flags (`https://flags.vall.fyi/sdk.js`,
+`/sdk/flags.py`, `/sdk/flags.go`, `/sdk/vall-flags.tgz`); the Go module is tagged `go/vX.Y.Z`.
+
+## 0.5.1 (2026-12-21)
+
+- New rule operator `has_any` ("has any of"): the attribute is a list, such as `roles` or `tags`, and one of its items is
+  one of the values (`{ roles: ["editor", "billing"] }` matches `roles has_any admin, billing`). A single value counts as a
+  list of one. Older SDKs skip a rule that uses it (the context falls through to the next rule): update before you add one.
+- Holdouts reach prerequisites: a held-out person's prerequisite flags serve their control value too, so one evaluation
+  no longer mixes the holdout and the normal answer.
+- One condition grammar in every SDK, checked by the shared vectors (`testdata/vectors.json`):
+  - Attributes are compared as text: strings as they are, booleans `true`/`false`, numbers as JavaScript writes them.
+    A list or an object no longer matches `in`, `contains` and the other text operators (5 SDKs used to match the joined
+    text `"A,B"`); use `has_any` for lists.
+  - `gt`/`lt` take ASCII decimal numbers only (no hex, underscores or `Infinity`).
+  - Patterns mean the same everywhere (`^`/`$` are the whole text, `\w` is ASCII).
+  - Dates must be real (no 2027-02-29, offsets up to ±18:59); `semver_eq` compares long numeric pre-release parts exactly.
+- Swift and Kotlin clients send `vall-flags-*/0.5.1` as their user agent (they evaluate on the server, nothing else changed).
+- Tests: `js/test`, `python/test_vall_flags.py` and `go/vectors_test.go` are the same tests Flags runs, with this repo's
+  paths; CI no longer calls the removed `js/cli.mjs`.
+
+## 0.5.0 (2026-12-17)
+
+- Ruby, PHP, Java, .NET, Swift and Kotlin SDKs; the relay (`js/relay.js`); holdouts, nested contexts, evaluation summaries,
+  snapshots. The CLI moved to `vall flags` in `@vall.fyi/cli`.

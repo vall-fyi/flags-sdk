@@ -34,24 +34,45 @@ def bucket(key, id):
     return h % 100
 
 
+def _jsnum(x):
+    """A float written as JavaScript writes numbers: 18, 1.5, 1e-7, 1.5e+21 (from the shortest round-trip digits)."""
+    if x == 0:
+        return "0"
+    m, _, e = repr(abs(x)).partition("e")
+    i, _, f = m.partition(".")
+    d = (i + f).lstrip("0")
+    n = len(i) + int(e or 0) - (len(i + f) - len((i + f).lstrip("0")))  # digits d, value = 0.d * 10**n
+    d = d.rstrip("0")
+    k, sign = len(d), "-" if x < 0 else ""
+    if k <= n <= 21:
+        return sign + d + "0" * (n - k)
+    if 0 < n <= 21:
+        return sign + d[:n] + "." + d[n:]
+    if -6 < n <= 0:
+        return sign + "0." + "0" * -n + d
+    return sign + d[0] + ("." + d[1:] if k > 1 else "") + "e" + ("-" if n - 1 < 0 else "+") + str(abs(n - 1))
+
+
 def _str(v):
-    """Like JavaScript's String(): True -> "true", 18.0 -> "18"."""
+    """An attribute as the string conditions compare: strings as they are, booleans "true"/"false", numbers as JavaScript
+    writes them (18, 1.5, 1e-7). Anything else (lists, dicts, None) isn't a scalar: None, and it never matches."""
+    if isinstance(v, str):
+        return v
     if isinstance(v, bool):
         return "true" if v else "false"
-    if isinstance(v, float) and v.is_integer() and abs(v) < 1e21:
-        return str(int(v))
-    return str(v)
+    if isinstance(v, int):
+        return str(v) if abs(v) < 2**53 else _jsnum(float(v))
+    if isinstance(v, float) and math.isfinite(v):
+        return _jsnum(v)
+    return None
+
+
+# Numbers in gt/lt: ASCII decimal, optional sign, fraction and exponent, spaces around. No underscores, hex, inf or blank.
+_NUM = re.compile(r"[ \t\n\r]*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*")
 
 
 def _num(s):
-    s = s.strip()
-    if not s:
-        return None
-    try:
-        f = float(s)
-    except ValueError:
-        return None
-    return None if math.isnan(f) else f
+    return float(s.strip(" \t\n\r")) if isinstance(s, str) and _NUM.fullmatch(s) else None
 
 
 def _gt(a, v):
@@ -88,8 +109,8 @@ def semver_cmp(a, b):
     for p, q in zip(x, y):
         pd, qd = p.isascii() and p.isdigit(), q.isascii() and q.isdigit()
         if pd and qd:
-            if float(p) != float(q):
-                return -1 if float(p) < float(q) else 1
+            if int(p) != int(q):
+                return -1 if int(p) < int(q) else 1
         elif pd != qd:
             return -1 if pd else 1
         elif p != q:
@@ -97,8 +118,12 @@ def semver_cmp(a, b):
     return 0 if len(x) == len(y) else (-1 if len(x) < len(y) else 1)
 
 
+def _month_days(y, m):
+    return (29 if y % 4 == 0 and (y % 100 != 0 or y % 400 == 0) else 28) if m == 2 else 30 if m in (4, 6, 9, 11) else 31
+
+
 def _days(y, m, d):
-    """Days since 1970-01-01 (an out-of-range day rolls over, as JavaScript's Date.UTC does)."""
+    """Days since 1970-01-01."""
     if m <= 2:
         y -= 1
     era = y // 400
@@ -117,13 +142,33 @@ def when(s):
         return None
     y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
     h, mi, se = int(m.group(4) or 0), int(m.group(5) or 0), int(m.group(6) or 0)
-    if y < 1000 or not 1 <= mo <= 12 or not 1 <= d <= 31 or h > 23 or mi > 59 or se > 59:
+    if y < 1000 or not 1 <= mo <= 12 or not 1 <= d <= _month_days(y, mo) or h > 23 or mi > 59 or se > 59:
         return None
     ms = int((m.group(7) + "00")[:3]) if m.group(7) else 0
     z, off = m.group(8), 0
     if z and z != "Z":
+        if int(z[1:3]) > 18 or int(z[4:]) > 59:
+            return None
         off = (int(z[1:3]) * 60 + int(z[4:])) * 60000 * (-1 if z[0] == "-" else 1)
     return (_days(y, mo, 1) + d - 1) * 86400000 + h * 3600000 + mi * 60000 + se * 1000 + ms - off
+
+
+def _anchors(p):
+    """$ outside a class -> \\Z: in JavaScript $ is only the end of the text, in Python it also matches before a final newline."""
+    out, cls, i = [], False, 0
+    while i < len(p):
+        c = p[i]
+        if c == "\\":
+            out.append(p[i:i + 2])
+            i += 2
+            continue
+        if c == "[":
+            cls = True
+        elif c == "]":
+            cls = False
+        out.append("\\Z" if c == "$" and not cls else c)
+        i += 1
+    return "".join(out)
 
 
 def _rx(p):
@@ -132,7 +177,7 @@ def _rx(p):
         if len(_RX) > 500:
             _RX.clear()
         try:
-            _RX[p] = re.compile(p, re.ASCII)
+            _RX[p] = re.compile(_anchors(p), re.ASCII)
         except re.error:
             _RX[p] = None
     return _RX[p]
@@ -150,6 +195,7 @@ def _tm(a, v, f):
 
 OPS = {
     "in": lambda a, v: a in v,
+    "has_any": lambda a, v: a in v,
     "not_in": lambda a, v: a not in v,
     "contains": lambda a, v: any(x in a for x in v),
     "starts_with": lambda a, v: any(a.startswith(x) for x in v),
@@ -166,15 +212,17 @@ OPS = {
 
 
 def _match(c, ctx):
-    a = ctx.get(c["attr"])
-    op = OPS.get(c["op"])
-    return a is not None and op is not None and bool(op(_str(a), c["values"]))
+    x, op = ctx.get(c["attr"]), OPS.get(c["op"])
+    if c["op"] == "has_any" and isinstance(x, (list, tuple)):  # a list attribute (roles, tags): one item among the values
+        return any(a is not None and a in c["values"] for a in map(_str, x))
+    a = _str(x)
+    return a is not None and op is not None and bool(op(a, c["values"]))
 
 
 def _pick(split, key, ctx, by):
     """Weighted split [{value, weight}] (whole percents, sum 100) -> index by the bucket of ctx[by]; a missing id gets the first."""
     id = ctx.get(by or "userId")
-    if id is None or _str(id) == "":
+    if not _str(id):
         return 0
     b, n = bucket(key, _str(id)), 0
     for i, v in enumerate(split):
@@ -193,7 +241,16 @@ def _scalar(a, b):
     return isinstance(a, str) and isinstance(b, str) and a == b
 
 
-def evaluate(f, ctx=None, flags=None, _depth=0):
+def evaluate(f, ctx=None, flags=None, _depth=0, held=False):
+    """Evaluate one flag (see _evaluate). held: the context is in the environment's holdout (see evaluate_in); it applies to
+    this flag and to every prerequisite: a flag in a running experiment that would count the person serves its control."""
+    r = _evaluate(f, ctx, flags, _depth, held)
+    if held and f and f.get("exp") and "control" in f and exposed(r):
+        return {"value": f["control"], "reason": "holdout"}
+    return r
+
+
+def _evaluate(f, ctx, flags, _depth, held):
     """Evaluate one flag of a ruleset (flags = the ruleset's flags, for prerequisites): off -> default; a prerequisite flag
     that is off or doesn't serve the required value -> default; the first rule whose conditions all match -> its value (or
     one of its split's values); else the flag's split, or the rollout percentage of ids (ctx[rolloutBy], default userId) ->
@@ -204,7 +261,7 @@ def evaluate(f, ctx=None, flags=None, _depth=0):
     if not f["on"]:
         return {"value": f["default"], "reason": "off"}
     for p in f.get("prereqs") or []:
-        r = evaluate(flags.get(p["flag"]), ctx, flags, _depth + 1) if _depth < 10 else {"reason": "missing"}
+        r = evaluate(flags.get(p["flag"]), ctx, flags, _depth + 1, held) if _depth < 10 else {"reason": "missing"}
         if r["reason"] in ("missing", "off", "prerequisite") or not _scalar(r.get("value"), p["value"]):
             return {"value": f["default"], "reason": "prerequisite", "prerequisite": p["flag"]}
     for i, r in enumerate(f["rules"]):
@@ -219,7 +276,7 @@ def evaluate(f, ctx=None, flags=None, _depth=0):
     if f["rollout"] >= 100:
         return {"value": f["value"], "reason": "on"}
     id = ctx.get(f.get("rolloutBy") or "userId")
-    if id is not None and _str(id) != "" and bucket(f["key"], _str(id)) < f["rollout"]:
+    if _str(id) and bucket(f["key"], _str(id)) < f["rollout"]:
         return {"value": f["value"], "reason": "rollout_in"}
     return {"value": f["default"], "reason": "rollout_out"}
 
@@ -259,18 +316,14 @@ def normalize(ctx):
 def held_out(h, ctx):
     """Is this (normalized) context in the environment's holdout? By userId, in its own bucket (independent of every flag)."""
     uid = ctx.get("userId")
-    return bool(h) and uid is not None and _str(uid) != "" and bucket("holdout:" + h["id"], _str(uid)) < h["percent"]
+    return bool(h) and bool(_str(uid)) and bucket("holdout:" + h["id"], _str(uid)) < h["percent"]
 
 
 def evaluate_in(rs, key, ctx=None):
     """Evaluate a flag of a whole ruleset ({"holdout"?, "flags"}) for a flat or nested context: normalize, evaluate, and keep
     a held-out person out of experiments (a flag in a running experiment that would count them gets its control value)."""
     ctx, flags = normalize(ctx or {}), (rs or {}).get("flags") or {}
-    f = flags.get(key)
-    r = evaluate(f, ctx, flags)
-    if f and f.get("exp") and "control" in f and exposed(r) and held_out(rs.get("holdout"), ctx):
-        return {"value": f["control"], "reason": "holdout"}
-    return r
+    return evaluate(flags.get(key), ctx, flags, 0, held_out((rs or {}).get("holdout"), ctx))
 
 
 def from_snapshot(doc, env):
@@ -359,7 +412,7 @@ class Flags:
     def track(self, event, ctx=None, value=None):
         """A goal reached by ctx["userId"] (e.g. "signup"), for experiments; value is optional (e.g. revenue)."""
         uid = normalize(ctx or {}).get("userId")
-        if uid is None or _str(uid) == "":
+        if not _str(uid):
             return
         ev = {"type": "track", "event": str(event), "userId": _str(uid), "ts": int(time.time() * 1000)}
         if value is not None:
@@ -418,7 +471,7 @@ class Flags:
         if r["reason"] == "holdout":
             if self._once("\0holdout\0" + _str(uid)):
                 self._enqueue({"type": "holdout", "userId": _str(uid), "ts": int(time.time() * 1000)})
-        elif f and f.get("exp") and uid is not None and _str(uid) != "" and exposed(r):
+        elif f and f.get("exp") and _str(uid) and exposed(r):
             if self._once("%s\0%s\0%s" % (key, _str(uid), json.dumps(r["value"], separators=(",", ":")))):
                 self._enqueue({"type": "exposure", "flag": key, "value": r["value"], "userId": _str(uid), "ts": int(time.time() * 1000)})
         return r

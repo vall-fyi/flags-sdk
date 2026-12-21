@@ -2,7 +2,7 @@
 type Scalar = string | number | boolean | null | undefined;
 /** Flat ({ userId, plan }) or multi-context ({ user: { key, plan }, organization: { key, plan } } → user.plan, organization.plan; user.key = userId). */
 export type Context = { [attr: string]: Scalar | { [attr: string]: Scalar | { [attr: string]: Scalar } } };
-export type Condition = { attr: string; op: "in" | "not_in" | "contains" | "starts_with" | "ends_with" | "gt" | "lt" | "matches" | "semver_eq" | "semver_gt" | "semver_lt" | "before" | "after"; values: string[] };
+export type Condition = { attr: string; op: "in" | "has_any" | "not_in" | "contains" | "starts_with" | "ends_with" | "gt" | "lt" | "matches" | "semver_eq" | "semver_gt" | "semver_lt" | "before" | "after"; values: string[] };
 /** A weighted variation: whole percents; a split's weights add up to 100. */
 export type Variation = { value: unknown; weight: number };
 export type Flag = { key: string; type: "boolean" | "string" | "number" | "json"; on: boolean; value: unknown; default: unknown; rollout: number; rolloutBy?: string;

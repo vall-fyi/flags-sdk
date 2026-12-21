@@ -20,6 +20,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -151,16 +152,10 @@ func HeldOut(h *Holdout, ctx map[string]any) bool {
 
 // EvaluateIn evaluates a flag of a whole ruleset for a flat or nested context: Normalize, Evaluate, and keep a held-out
 // person out of experiments (a flag in a running experiment that would count them gets its Control value instead).
+// Prerequisites see the Control value too.
 func EvaluateIn(rs *Ruleset, key string, ctx map[string]any) Result {
 	n := Normalize(ctx)
-	f := rs.Flags[key]
-	r := Evaluate(f, n, rs.Flags)
-	if f != nil && f.Exp && len(f.Control) > 0 && Exposed(r) && HeldOut(rs.Holdout, n) {
-		var v any
-		_ = json.Unmarshal(f.Control, &v)
-		return Result{v, "holdout", -1, -1, ""}
-	}
-	return r
+	return eval(rs.Flags[key], n, rs.Flags, 0, HeldOut(rs.Holdout, n))
 }
 
 // Result of evaluating one flag. Reason: missing, off, prerequisite, rule, split, on, rollout_in, rollout_out, holdout. Rule is -1
@@ -183,38 +178,125 @@ func Bucket(key, id string) int {
 	return int(h % 100)
 }
 
-// str renders an attribute like JavaScript's String(): 18 → "18", 1.5 → "1.5", true → "true".
-func str(v any) string {
-	switch x := v.(type) {
-	case string:
-		return x
-	case float64:
-		if x == math.Trunc(x) && math.Abs(x) < 1e21 {
-			return strconv.FormatFloat(x, 'f', -1, 64)
-		}
-		return strconv.FormatFloat(x, 'g', -1, 64)
-	case float32:
-		return str(float64(x))
-	default:
-		return fmt.Sprint(x)
+// scalarStr renders an attribute as conditions compare it: strings as they are, booleans "true"/"false", numbers as JavaScript
+// writes them (18, 1.5, 1e-7, 1.5e+21). Anything else (slices, maps, nil) isn't a scalar: ok is false and it never matches.
+// items: a slice or array attribute's items ([]any from JSON, []string, []int…); anything else is a list of one.
+func items(v any) []any {
+	if v == nil {
+		return nil
 	}
+	rv := reflect.ValueOf(v)
+	if k := rv.Kind(); k != reflect.Slice && k != reflect.Array {
+		return []any{v}
+	}
+	out := make([]any, rv.Len())
+	for i := range out {
+		out[i] = rv.Index(i).Interface()
+	}
+	return out
 }
 
+func scalarStr(v any) (string, bool) {
+	switch x := v.(type) {
+	case string:
+		return x, true
+	case bool:
+		return strconv.FormatBool(x), true
+	case float64:
+		return jsNum(x)
+	case float32:
+		return jsNum(float64(x))
+	case int:
+		return jsNum(float64(x))
+	case int64:
+		return jsNum(float64(x))
+	case json.Number:
+		f, err := x.Float64()
+		if err != nil {
+			return "", false
+		}
+		return jsNum(f)
+	}
+	return "", false
+}
+
+// str is scalarStr without ok ("" for a non-scalar: no id).
+func str(v any) string {
+	s, _ := scalarStr(v)
+	return s
+}
+
+// jsNum writes a float like JavaScript's Number#toString, from the shortest round-trip digits.
+func jsNum(x float64) (string, bool) {
+	if math.IsInf(x, 0) || math.IsNaN(x) {
+		return "", false
+	}
+	if x == 0 {
+		return "0", true
+	}
+	sign := ""
+	if x < 0 {
+		sign, x = "-", -x
+	}
+	e := strconv.FormatFloat(x, 'e', -1, 64) // d.ddde±xx
+	i := strings.IndexByte(e, 'e')
+	d := strings.Replace(e[:i], ".", "", 1)
+	exp, _ := strconv.Atoi(e[i+1:])
+	n, k := exp+1, len(d) // value = 0.d × 10^n
+	switch {
+	case k <= n && n <= 21:
+		return sign + d + strings.Repeat("0", n-k), true
+	case 0 < n && n <= 21:
+		return sign + d[:n] + "." + d[n:], true
+	case -6 < n && n <= 0:
+		return sign + "0." + strings.Repeat("0", -n) + d, true
+	}
+	m := d[:1]
+	if k > 1 {
+		m += "." + d[1:]
+	}
+	es := "+"
+	if n-1 < 0 {
+		es = "-"
+	}
+	return sign + m + "e" + es + strconv.Itoa(abs(n-1)), true
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// numRe: numbers in gt/lt are ASCII decimal with an optional sign, fraction and exponent, spaces around (no hex, underscores, Inf).
+var numRe = regexp.MustCompile(`^[ \t\n\r]*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*$`)
+
 func num(s string) (float64, bool) {
-	s = strings.TrimSpace(s)
-	if s == "" {
+	if !numRe.MatchString(s) {
 		return 0, false
 	}
-	f, err := strconv.ParseFloat(s, 64)
-	return f, err == nil
+	f, _ := strconv.ParseFloat(strings.Trim(s, " \t\n\r"), 64) // out of range → ±Inf, as in JS
+	return f, true
 }
 
 func match(c Condition, ctx map[string]any) bool {
-	raw, ok := ctx[c.Attr]
-	if !ok || raw == nil {
+	if c.Op == "has_any" { // the attribute is a list (roles, tags) with one item among the values; a single value is a list of one
+		for _, e := range items(ctx[c.Attr]) {
+			if a, ok := scalarStr(e); ok {
+				for _, v := range c.Values {
+					if a == v {
+						return true
+					}
+				}
+			}
+		}
 		return false
 	}
-	a := str(raw)
+	a, ok := scalarStr(ctx[c.Attr])
+	if !ok {
+		return false
+	}
 	some := func(f func(string) bool) bool {
 		for _, v := range c.Values {
 			if f(v) {
@@ -355,8 +437,14 @@ func SemverCmp(a, b *Version) int {
 	for i := 0; i < len(x) && i < len(y); i++ {
 		p, q := digits.MatchString(x[i]), digits.MatchString(y[i])
 		if p && q {
-			u, _ := strconv.ParseFloat(x[i], 64)
-			w, _ := strconv.ParseFloat(y[i], 64)
+			// whole numbers of any length (no float rounding): fewer digits first, then digit by digit
+			u, w := strings.TrimLeft(x[i], "0"), strings.TrimLeft(y[i], "0")
+			if len(u) != len(w) {
+				if len(u) < len(w) {
+					return -1
+				}
+				return 1
+			}
 			if u != w {
 				if u < w {
 					return -1
@@ -384,7 +472,20 @@ func SemverCmp(a, b *Version) int {
 	return 1
 }
 
-// daysFromCivil: days since 1970-01-01 of a proleptic Gregorian date (an out-of-range day rolls over, as in JS Date.UTC).
+func monthDays(y, m int) int {
+	switch m {
+	case 2:
+		if y%4 == 0 && (y%100 != 0 || y%400 == 0) {
+			return 29
+		}
+		return 28
+	case 4, 6, 9, 11:
+		return 30
+	}
+	return 31
+}
+
+// daysFromCivil: days since 1970-01-01 of a proleptic Gregorian date.
 func daysFromCivil(y, m, d int) int64 {
 	if m <= 2 {
 		y--
@@ -401,6 +502,7 @@ func daysFromCivil(y, m, d int) int64 {
 }
 
 // When parses a time: epoch milliseconds (digits) or ISO "2026-12-24", "2026-12-24T09:00", "…:30.5Z", "…+01:00" (no zone = UTC).
+// Every field must be real: 2027-02-29, 24:00 or an offset past ±18:59 is not a time (never rolled over).
 func When(s string) (int64, bool) {
 	s = strings.TrimSpace(s)
 	if msRe.MatchString(s) {
@@ -413,7 +515,7 @@ func When(s string) (int64, bool) {
 	}
 	n := func(x string) int { v, _ := strconv.Atoi(x); return v }
 	y, mo, d, h, mi, se := n(m[1]), n(m[2]), n(m[3]), n(m[4]), n(m[5]), n(m[6])
-	if y < 1000 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59 {
+	if y < 1000 || mo < 1 || mo > 12 || d < 1 || d > monthDays(y, mo) || h > 23 || mi > 59 || se > 59 {
 		return 0, false
 	}
 	ms := 0
@@ -422,6 +524,9 @@ func When(s string) (int64, bool) {
 	}
 	off := int64(0)
 	if m[8] != "" && m[8] != "Z" {
+		if n(m[8][1:3]) > 18 || n(m[8][4:]) > 59 {
+			return 0, false
+		}
 		off = int64(n(m[8][1:3])*60+n(m[8][4:])) * 60000
 		if m[8][0] == '-' {
 			off = -off
@@ -464,10 +569,22 @@ func scalar(a, b any) bool {
 // split's values); else the flag's split, or the rollout percentage of ids (ctx[RolloutBy], default userId) → value, the
 // rest → default.
 func Evaluate(f *Flag, ctx map[string]any, flags map[string]*Flag) Result {
-	return eval(f, ctx, flags, 0)
+	return eval(f, ctx, flags, 0, false)
 }
 
-func eval(f *Flag, ctx map[string]any, flags map[string]*Flag, depth int) Result {
+// eval with held (the context is in the environment's holdout): it applies to this flag and every prerequisite, so a flag in a
+// running experiment that would count the person serves its Control value instead.
+func eval(f *Flag, ctx map[string]any, flags map[string]*Flag, depth int, held bool) Result {
+	r := evalRaw(f, ctx, flags, depth, held)
+	if held && f != nil && f.Exp && len(f.Control) > 0 && Exposed(r) {
+		var v any
+		_ = json.Unmarshal(f.Control, &v)
+		return Result{v, "holdout", -1, -1, ""}
+	}
+	return r
+}
+
+func evalRaw(f *Flag, ctx map[string]any, flags map[string]*Flag, depth int, held bool) Result {
 	if f == nil {
 		return Result{nil, "missing", -1, -1, ""}
 	}
@@ -477,7 +594,7 @@ func eval(f *Flag, ctx map[string]any, flags map[string]*Flag, depth int) Result
 	for _, p := range f.Prereqs {
 		r := Result{Reason: "missing"}
 		if depth < 10 {
-			r = eval(flags[p.Flag], ctx, flags, depth+1)
+			r = eval(flags[p.Flag], ctx, flags, depth+1, held)
 		}
 		if r.Reason == "missing" || r.Reason == "off" || r.Reason == "prerequisite" || !scalar(r.Value, p.Value) {
 			return Result{f.Default, "prerequisite", -1, -1, p.Flag}

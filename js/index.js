@@ -25,6 +25,8 @@ export function semver(s) {
   const m = /^v?(\d{1,9})(?:\.(\d{1,9}))?(?:\.(\d{1,9}))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(s.trim());
   return m ? [+m[1], +(m[2] || 0), +(m[3] || 0), m[4] ? m[4].split(".") : []] : null;
 }
+/** Numeric identifiers compare as whole numbers of any length (no float rounding): fewer digits first, then digit by digit. */
+const numCmp = (a, b) => { a = a.replace(/^0+(?=\d)/, ""); b = b.replace(/^0+(?=\d)/, ""); return a.length !== b.length ? (a.length < b.length ? -1 : 1) : a === b ? 0 : a < b ? -1 : 1; };
 /** -1, 0 or 1 by semver precedence: numbers, then a prerelease sorts before its release, identifiers by number/text. */
 export function semverCmp(a, b) {
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
@@ -32,18 +34,21 @@ export function semverCmp(a, b) {
   if (!x.length || !y.length) return x.length === y.length ? 0 : x.length ? -1 : 1;
   for (let i = 0; i < Math.min(x.length, y.length); i++) {
     const p = /^\d+$/.test(x[i]), q = /^\d+$/.test(y[i]);
-    if (p && q) { if (+x[i] !== +y[i]) return +x[i] < +y[i] ? -1 : 1; }
+    if (p && q) { const d = numCmp(x[i], y[i]); if (d) return d; }
     else if (p !== q) return p ? -1 : 1;
     else if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
   }
   return x.length === y.length ? 0 : x.length < y.length ? -1 : 1;
 }
-/** A time: epoch milliseconds (digits) or ISO "2026-12-24", "2026-12-24T09:00", "…:30.5Z", "…+01:00" (no zone = UTC) → ms or null. */
+const monthDays = (y, mo) => mo === 2 ? (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 29 : 28) : [4, 6, 9, 11].includes(mo) ? 30 : 31;
+/** A time: epoch milliseconds (digits) or ISO "2026-12-24", "2026-12-24T09:00", "…:30.5Z", "…+01:00" (no zone = UTC) → ms or null.
+ *  Every field must be real: 2027-02-29, 24:00 or an offset past ±18:59 is null, never rolled over. */
 export function when(s) {
   s = s.trim();
   if (/^\d{1,15}$/.test(s)) return +s;
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})?)?$/.exec(s);
-  if (!m || +m[1] < 1000 || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31 || +(m[4] || 0) > 23 || +(m[5] || 0) > 59 || +(m[6] || 0) > 59) return null;
+  if (!m || +m[1] < 1000 || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > monthDays(+m[1], +m[2]) || +(m[4] || 0) > 23 || +(m[5] || 0) > 59 || +(m[6] || 0) > 59) return null;
+  if (m[8] && m[8] !== "Z" && (+m[8].slice(1, 3) > 18 || +m[8].slice(4) > 59)) return null;
   const off = !m[8] || m[8] === "Z" ? 0 : (m[8][0] === "-" ? -1 : 1) * (+m[8].slice(1, 3) * 60 + +m[8].slice(4)) * 60000;
   return Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0), +((m[7] || "0") + "00").slice(0, 3)) - off;
 }
@@ -57,15 +62,24 @@ function rx(p) {
 const sv = (a, v, f) => { const x = semver(a), y = v.length ? semver(v[0]) : null; return !!x && !!y && f(semverCmp(x, y)); };
 const tm = (a, v, f) => { const x = when(a), y = v.length ? when(v[0]) : null; return x != null && y != null && f(x - y); };
 
-/** Condition operators. `values` is a list of strings; the attribute is compared as a string; a missing one never matches. */
+/** Numbers in gt/lt (attribute and value): ASCII decimal with an optional sign, fraction and exponent, spaces around allowed.
+ *  No hex, binary, underscores, Infinity or blank: the same grammar in every SDK. */
+const NUM = /^[ \t\n\r]*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[ \t\n\r]*$/;
+const num = (s) => (typeof s === "string" && NUM.test(s) ? +s : null);
+/** An attribute as the string conditions compare: strings as they are, booleans "true"/"false", numbers as JavaScript writes
+ *  them (18, 1.5, 1e-7). Anything else (arrays, objects, null) isn't a scalar and never matches, like a missing attribute. */
+export const scalar = (a) => typeof a === "string" ? a : typeof a === "boolean" || (typeof a === "number" && isFinite(a)) ? String(a) : null;
+/** Condition operators. `values` is a list of strings; the attribute is compared as a string; a missing one never matches.
+ *  has_any: the attribute is a list (roles, tags) and one of its items is one of the values; a single value counts as a list of one. */
 export const OPS = {
   in: (a, v) => v.includes(a),
+  has_any: (a, v) => v.includes(a),
   not_in: (a, v) => !v.includes(a),
   contains: (a, v) => v.some((x) => a.includes(x)),
   starts_with: (a, v) => v.some((x) => a.startsWith(x)),
   ends_with: (a, v) => v.some((x) => a.endsWith(x)),
-  gt: (a, v) => a !== "" && !isNaN(+a) && +a > +v[0],
-  lt: (a, v) => a !== "" && !isNaN(+a) && +a < +v[0],
+  gt: (a, v) => { const x = num(a), y = num(v[0]); return x !== null && y !== null && x > y; },
+  lt: (a, v) => { const x = num(a), y = num(v[0]); return x !== null && y !== null && x < y; },
   matches: (a, v) => v.some((x) => !!rx(x)?.test(a)),
   semver_eq: (a, v) => { const x = semver(a); return !!x && v.some((y) => { const z = semver(y); return !!z && semverCmp(x, z) === 0; }); },
   semver_gt: (a, v) => sv(a, v, (d) => d > 0),
@@ -73,12 +87,17 @@ export const OPS = {
   before: (a, v) => tm(a, v, (d) => d < 0),
   after: (a, v) => tm(a, v, (d) => d > 0),
 };
-const match = (c, ctx) => { const a = ctx[c.attr]; return a != null && !!OPS[c.op]?.(String(a), c.values); };
+const match = (c, ctx) => {
+  const f = OPS[c.op], x = ctx[c.attr];
+  if (!f) return false;
+  if (c.op === "has_any" && Array.isArray(x)) return x.some((e) => { const a = scalar(e); return a !== null && f(a, c.values); });
+  const a = scalar(x); return a !== null && f(a, c.values);
+};
 /** Weighted split: [{ value, weight }] (whole percents, sum 100) → index by the bucket of ctx[by]; a missing id gets the first. */
 function pick(split, key, ctx, by) {
-  const id = ctx[by || "userId"];
-  if (id == null || id === "") return 0;
-  const b = bucket(key, String(id));
+  const id = scalar(ctx[by || "userId"]);
+  if (!id) return 0;
+  const b = bucket(key, id);
   for (let i = 0, n = 0; i < split.length; i++) if (b < (n += split[i].weight)) return i;
   return split.length - 1;
 }
@@ -87,13 +106,18 @@ function pick(split, key, ctx, by) {
  * Evaluate one flag of a ruleset (`flags` = the ruleset's flags, for prerequisites): off → default; a prerequisite flag
  * that is off or doesn't serve the required value → default; the first rule whose conditions all match → its value (or one
  * of its split's values); else the flag's split, or the rollout percentage of ids (ctx[rolloutBy], default userId) → value,
- * the rest → default.
+ * the rest → default. `held` (the context is in the environment's holdout, see evaluateIn) applies to this flag and to every
+ * prerequisite: a flag in a running experiment that would count the person serves its control value instead.
  */
-export function evaluate(f, ctx = {}, flags = {}, depth = 0) {
+export function evaluate(f, ctx = {}, flags = {}, depth = 0, held = false) {
+  const r = raw(f, ctx, flags, depth, held);
+  return held && f?.exp && "control" in f && exposed(r) ? { value: f.control, reason: "holdout" } : r;
+}
+function raw(f, ctx, flags, depth, held) {
   if (!f) return { value: undefined, reason: "missing" };
   if (!f.on) return { value: f.default, reason: "off" };
   for (const p of f.prereqs || []) {
-    const r = depth < 10 ? evaluate(flags[p.flag], ctx, flags, depth + 1) : { reason: "missing" };
+    const r = depth < 10 ? evaluate(flags[p.flag], ctx, flags, depth + 1, held) : { reason: "missing" };
     if (r.reason === "missing" || r.reason === "off" || r.reason === "prerequisite" || r.value !== p.value) return { value: f.default, reason: "prerequisite", prerequisite: p.flag };
   }
   for (let i = 0; i < f.rules.length; i++) {
@@ -104,8 +128,8 @@ export function evaluate(f, ctx = {}, flags = {}, depth = 0) {
   }
   if (f.split?.length) { const j = pick(f.split, f.key, ctx, f.rolloutBy); return { value: f.split[j].value, reason: "split", split: j }; }
   if (f.rollout >= 100) return { value: f.value, reason: "on" };
-  const id = ctx[f.rolloutBy || "userId"];
-  return id != null && id !== "" && bucket(f.key, String(id)) < f.rollout
+  const id = scalar(ctx[f.rolloutBy || "userId"]);
+  return id && bucket(f.key, id) < f.rollout
     ? { value: f.value, reason: "rollout_in" } : { value: f.default, reason: "rollout_out" };
 }
 
@@ -135,15 +159,15 @@ export function normalize(ctx) {
   return out;
 }
 /** Is this (normalized) context in the environment's holdout? By userId, in its own bucket, so independent of every flag. */
-export const heldOut = (h, ctx) => !!h && ctx.userId != null && ctx.userId !== "" && bucket(`holdout:${h.id}`, String(ctx.userId)) < h.percent;
+export const heldOut = (h, ctx) => { const id = scalar(ctx.userId); return !!h && !!id && bucket(`holdout:${h.id}`, id) < h.percent; };
 /**
  * Evaluate a flag of a whole ruleset ({ holdout?, flags }) for a context (flat or nested): normalize, evaluate, and keep a
- * held-out person out of experiments (a flag in a running experiment that would count them gets its control value instead).
+ * held-out person out of experiments (a flag in a running experiment that would count them gets its control value instead,
+ * and prerequisites see that control value too).
  */
-export function evaluateIn(rs, key, raw) {
-  const ctx = normalize(raw), f = rs?.flags?.[key], r = evaluate(f, ctx, rs?.flags || {});
-  if (f?.exp && "control" in f && exposed(r) && heldOut(rs.holdout, ctx)) return { value: f.control, reason: "holdout" };
-  return r;
+export function evaluateIn(rs, key, input) {
+  const ctx = normalize(input);
+  return evaluate(rs?.flags?.[key], ctx, rs?.flags || {}, 0, heldOut(rs?.holdout, ctx));
 }
 
 /** A ruleset from a project snapshot (GET /api/v1/snapshots/<project>: { envs: { <env>: ruleset } }), or the ruleset itself. */
