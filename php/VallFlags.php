@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 namespace VallFlags;
 
-const VERSION = "0.5.1";
+const VERSION = "0.5.2";
 
 /** Stable bucket 0-99 for a flag key and an id (FNV-1a, 32 bit, over UTF-16 code units like JavaScript). */
 function bucket(string $key, string $id): int {
@@ -64,7 +64,7 @@ function jsNum(float $x): string {
 
 /** Numbers in gt/lt: ASCII decimal, optional sign, fraction and exponent, spaces around. No hex, underscores, INF or blank. */
 function num(string $s): ?float {
-    return preg_match('/^[ \t\n\r]*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*$/D', $s) ? (float)trim($s, " \t\n\r") : null;
+    return preg_match('/^[ \t\n\r]*[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*$/D', $s) ? (float)trim($s, " \t\n\r") : null;
 }
 
 const SEM = '/^v?(\d{1,9})(?:\.(\d{1,9}))?(?:\.(\d{1,9}))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/D';

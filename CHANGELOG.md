@@ -3,6 +3,13 @@
 All SDKs share one version. JavaScript, Python and Go are also served by Flags (`https://flags.vall.fyi/sdk.js`,
 `/sdk/flags.py`, `/sdk/flags.go`, `/sdk/vall-flags.tgz`); the Go module is tagged `go/vX.Y.Z`.
 
+## 0.5.2 (2026-12-23)
+
+- `gt`/`lt` rules: a very long run of digits in an attribute no longer takes seconds to check (JavaScript, .NET, Java, PHP,
+  Python, Ruby; Go had the same pattern without the slowdown). Results are the same as before.
+- Swift and Kotlin: a change made while the connection was away, or a read that failed, is picked up when the stream is back
+  or within 25 seconds. Until now it was missed until the next change.
+
 ## 0.5.1 (2026-12-21)
 
 - New rule operator `has_any` ("has any of"): the attribute is a list, such as `roles` or `tags`, and one of its items is

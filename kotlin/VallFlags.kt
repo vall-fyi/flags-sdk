@@ -49,7 +49,7 @@ class VallFlagsClient(
             c.readTimeout = 10_000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "text/plain")
-            c.setRequestProperty("User-Agent", "vall-flags-kotlin/0.5.1")
+            c.setRequestProperty("User-Agent", "vall-flags-kotlin/0.5.2")
             c.outputStream.use { it.write(Json.write(body).toByteArray()) }
             if (c.responseCode !in 200..299) throw IllegalStateException("flags: $path returned ${c.responseCode}")
             @Suppress("UNCHECKED_CAST")
@@ -77,11 +77,16 @@ class VallFlagsClient(
             val flags = post("evaluate", mapOf("context" to ctx))["flags"] as? Map<String, Any?> ?: return
             if (n != seq.get()) return // a newer load wins
             values = flags
+            stale = false
             subs.forEach { it(flags) }
         } catch (e: Exception) {
+            stale = true
             System.err.println("flags: keeping the last values: ${e.message}")
         }
     }
+
+    // What changed while the stream was away isn't sent again, and a read can fail: then the next "ready" or "ping" (25 s) reads again.
+    @Volatile private var stale = false
 
     // Server-sent events: "changed" → refresh. Reconnects after 5 s.
     private fun listen() {
@@ -93,11 +98,13 @@ class VallFlagsClient(
                 BufferedReader(InputStreamReader(c.inputStream)).use { r ->
                     while (!closed) {
                         val l = r.readLine() ?: break
-                        if (l.replace(" ", "") == "event:changed") refresh()
+                        val e = l.replace(" ", "")
+                        if (e == "event:changed" || (stale && (e == "event:ready" || e == "event:ping"))) refresh()
                     }
                 }
                 c.disconnect()
             } catch (_: Exception) { /* closed or unreachable: retry */ }
+            stale = true
             try { Thread.sleep(5000) } catch (_: InterruptedException) { return }
         }
     }

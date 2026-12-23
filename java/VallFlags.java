@@ -25,7 +25,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class VallFlags {
-  public static final String VERSION = "0.5.1";
+  public static final String VERSION = "0.5.2";
   private static final Logger LOG = Logger.getLogger("vall_flags");
   private VallFlags() {}
 
@@ -72,7 +72,7 @@ public final class VallFlags {
   }
 
   /** Numbers in gt/lt: ASCII decimal, optional sign, fraction and exponent, spaces around. No hex, underscores, Infinity or blank. */
-  static final Pattern NUM = Pattern.compile("[ \\t\\n\\r]*[+-]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \\t\\n\\r]*");
+  static final Pattern NUM = Pattern.compile("[ \\t\\n\\r]*[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \\t\\n\\r]*");
   static Double num(String s) {
     return NUM.matcher(s).matches() ? Double.parseDouble(s.strip()) : null;
   }

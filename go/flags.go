@@ -270,7 +270,7 @@ func abs(n int) int {
 }
 
 // numRe: numbers in gt/lt are ASCII decimal with an optional sign, fraction and exponent, spaces around (no hex, underscores, Inf).
-var numRe = regexp.MustCompile(`^[ \t\n\r]*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*$`)
+var numRe = regexp.MustCompile(`^[ \t\n\r]*[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*$`)
 
 func num(s string) (float64, bool) {
 	if !numRe.MatchString(s) {

@@ -62,6 +62,7 @@ public final class VallFlagsClient: @unchecked Sendable {
   private var values: [String: FlagValue] = [:]
   private var context: [String: FlagValue]
   private var seq = 0
+  private var stale = false
   private var subs: [UUID: ([String: FlagValue]) -> Void] = [:]
   private var streamTask: Task<Void, Never>?
   private func sync<T>(_ body: () throws -> T) rethrows -> T { lock.lock(); defer { lock.unlock() }; return try body() }
@@ -88,7 +89,7 @@ public final class VallFlagsClient: @unchecked Sendable {
     var r = URLRequest(url: base.appendingPathComponent(path))
     r.httpMethod = "POST"
     r.setValue("text/plain", forHTTPHeaderField: "Content-Type")
-    r.setValue("vall-flags-swift/0.5.1", forHTTPHeaderField: "User-Agent")
+    r.setValue("vall-flags-swift/0.5.2", forHTTPHeaderField: "User-Agent")
     r.httpBody = try JSONEncoder().encode(body)
     r.timeoutInterval = 10
     let (data, res) = try await session.data(for: r)
@@ -108,10 +109,12 @@ public final class VallFlagsClient: @unchecked Sendable {
       let subs: [([String: FlagValue]) -> Void]? = sync {
         guard n == seq else { return nil } // a newer load wins
         values = flags
+        stale = false
         return Array(self.subs.values)
       }
       subs?.forEach { $0(flags) }
     } catch {
+      sync { stale = true }
       NSLog("flags: keeping the last values: %@", error.localizedDescription)
     }
   }
@@ -125,8 +128,13 @@ public final class VallFlagsClient: @unchecked Sendable {
         guard let self else { return }
         do {
           let (bytes, _) = try await self.session.bytes(from: self.base.appendingPathComponent("stream"))
-          for try await line in bytes.lines where line.replacingOccurrences(of: " ", with: "") == "event:changed" { await self.refresh() }
+          for try await line in bytes.lines {
+            let e = line.replacingOccurrences(of: " ", with: "")
+            // What changed while the stream was away isn't sent again, and a read can fail: "ready" or the next "ping" (25 s) reads again.
+            if e == "event:changed" || ((e == "event:ready" || e == "event:ping") && self.sync({ self.stale })) { await self.refresh() }
+          }
         } catch {}
+        self.sync { self.stale = true }
         try? await Task.sleep(nanoseconds: 5_000_000_000)
       }
     }

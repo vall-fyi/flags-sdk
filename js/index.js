@@ -64,7 +64,7 @@ const tm = (a, v, f) => { const x = when(a), y = v.length ? when(v[0]) : null; r
 
 /** Numbers in gt/lt (attribute and value): ASCII decimal with an optional sign, fraction and exponent, spaces around allowed.
  *  No hex, binary, underscores, Infinity or blank: the same grammar in every SDK. */
-const NUM = /^[ \t\n\r]*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[ \t\n\r]*$/;
+const NUM = /^[ \t\n\r]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[ \t\n\r]*$/;
 const num = (s) => (typeof s === "string" && NUM.test(s) ? +s : null);
 /** An attribute as the string conditions compare: strings as they are, booleans "true"/"false", numbers as JavaScript writes
  *  them (18, 1.5, 1e-7). Anything else (arrays, objects, null) isn't a scalar and never matches, like a missing attribute. */

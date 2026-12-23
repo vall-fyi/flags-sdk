@@ -68,7 +68,7 @@ def _str(v):
 
 
 # Numbers in gt/lt: ASCII decimal, optional sign, fraction and exponent, spaces around. No underscores, hex, inf or blank.
-_NUM = re.compile(r"[ \t\n\r]*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*")
+_NUM = re.compile(r"[ \t\n\r]*[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*")
 
 
 def _num(s):

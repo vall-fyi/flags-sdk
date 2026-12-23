@@ -31,7 +31,7 @@ public sealed record Result(object? Value, string Reason, int Rule = -1, int Spl
 
 public static class Flags
 {
-    public const string Version = "0.5.1";
+    public const string Version = "0.5.2";
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     /// <summary>Stable bucket 0-99 for a flag key and an id (FNV-1a, 32 bit, over UTF-16 code units like JavaScript).</summary>
@@ -75,7 +75,7 @@ public static class Flags
     }
 
     /// <summary>Numbers in gt/lt: ASCII decimal, optional sign, fraction and exponent, spaces around. No hex, underscores, Infinity or blank.</summary>
-    static readonly Regex NumRx = new(@"^[ \t\n\r]*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*\z", RegexOptions.CultureInvariant);
+    static readonly Regex NumRx = new(@"^[ \t\n\r]*[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*\z", RegexOptions.CultureInvariant);
     static double? Num(string s) => NumRx.IsMatch(s) ? double.Parse(s.Trim(' ', '\t', '\n', '\r'), NumberStyles.Float, Inv) : null;
 
     static readonly Regex Sem = new(@"^v?([0-9]{1,9})(?:\.([0-9]{1,9}))?(?:\.([0-9]{1,9}))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$", RegexOptions.CultureInvariant);

@@ -15,7 +15,7 @@ require "uri"
 require "logger"
 
 module VallFlags
-  VERSION = "0.5.1"
+  VERSION = "0.5.2"
   LOG = Logger.new($stderr, progname: "vall_flags")
 
   module_function
@@ -61,7 +61,7 @@ module VallFlags
   end
 
   # Numbers in gt/lt: ASCII decimal, optional sign, fraction and exponent, spaces around. No underscores, hex, Infinity or blank.
-  NUM = /\A[ \t\n\r]*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*\z/
+  NUM = /\A[ \t\n\r]*[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r]*\z/
 
   def num(s)
     s.is_a?(String) && NUM.match?(s) ? s.to_f : nil

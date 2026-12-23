@@ -1,6 +1,6 @@
 // Evaluation self-check (bun test test/client.test.ts). test/vectors.json is shared with the Go and Python SDK tests.
 import { expect, test } from "bun:test";
-import { bucket, createFlags, evaluate, evaluateIn, normalize, staticFlags } from "../index.js";
+import { bucket, createFlags, evaluate, evaluateIn, normalize, OPS, staticFlags } from "../index.js";
 import V from "../../testdata/vectors.json";
 
 test("shared vectors: rules (AND), operators, types, rollout by attribute, splits, prerequisites, missing", () => {
@@ -81,4 +81,12 @@ test("staticFlags evaluates a snapshot without any network", () => {
   expect(s.bool("org-plan", { organization: { key: "o9", plan: "team" } })).toBe(true);
   expect(s.string("nope", {}, "fb")).toBe("fb");
   expect(staticFlags(V.rulesets.ruleset as any).evaluate("missing").reason).toBe("missing");
+});
+test("gt/lt: a long run of digits doesn't hold the app, and the number grammar is the same as before", () => {
+  const t = performance.now(); expect(OPS.gt("0".repeat(200_000) + "x", ["5"])).toBe(false); expect(performance.now() - t).toBeLessThan(200);
+  const old = /^[ \t\n\r]*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[ \t\n\r]*$/, of = "01.e+- x";
+  for (let i = 0; i < 50_000; i++) {
+    const s = Array.from({ length: 1 + Math.floor(Math.random() * 7) }, () => of[Math.floor(Math.random() * of.length)]).join("");
+    if (OPS.gt(s, ["-1e999"]) || OPS.lt(s, ["1e999"])) { if (!old.test(s)) throw new Error(JSON.stringify(s)); } else if (old.test(s)) throw new Error(JSON.stringify(s));
+  }
 });
