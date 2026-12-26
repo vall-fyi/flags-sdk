@@ -194,7 +194,7 @@ export function staticFlags(doc, env) {
  * serves `env` from it: point `url` at a relay or an edge cache that serves that document (see relay.js). `summaries`
  * (default on) sends how often each flag served each value (counts only) with the other events every 5 s.
  */
-export async function createFlags({ key, project, env, url = "https://flags.vall.fyi", refreshMs = 30000, stream = true, events = true, summaries = true, snapshot = false }) {
+export async function createFlags({ key, project, env, url = "https://flags.vall.fyi", refreshMs = 30000, stream = true, events = true, summaries = true, snapshot = false, timeoutMs = 10_000 }) {
   let rules = { flags: {} }, etag = "", closed = false, ctl = null;
   const path = `${encodeURIComponent(project)}/${encodeURIComponent(env)}`, auth = { authorization: `Bearer ${key}` };
   const source = snapshot ? `${url}/api/v1/snapshots/${encodeURIComponent(project)}` : `${url}/api/v1/rulesets/${path}`;
@@ -206,9 +206,10 @@ export async function createFlags({ key, project, env, url = "https://flags.vall
     running = (async () => { try { do { again = false; await fetchOnce(); } while (again && !closed); } finally { running = null; } })();
     return running;
   }
+  // An answer that never comes is given up after timeoutMs: it would hold up the start, and every later refresh behind it.
   async function fetchOnce() {
     try {
-      const r = await fetch(source, { headers: { ...auth, ...(etag ? { "if-none-match": etag } : {}) } });
+      const r = await fetch(source, { headers: { ...auth, ...(etag ? { "if-none-match": etag } : {}) }, signal: AbortSignal.timeout(timeoutMs) });
       if (r.status === 200) { rules = fromSnapshot(await r.json(), env); etag = r.headers.get("etag") || ""; }
       else if (r.status !== 304) console.warn(`flags: ruleset fetch returned ${r.status}, keeping the last one`);
     } catch (e) { console.warn("flags: ruleset fetch failed, keeping the last one:", e?.message ?? e); }
@@ -235,21 +236,26 @@ export async function createFlags({ key, project, env, url = "https://flags.vall
   // Experiments: flags marked `exp` report which value a userId got (once per process per value), a person kept out by the
   // environment's holdout is reported once, and track() reports goals. Summaries: per flag and value, how many checks.
   // Sent in batches every 5 s (or at 100); only userIds, values and counts leave your process, never other attributes.
-  let queue = [], sending = null, counts = new Map();
+  // Flags away or busy (no answer, 429, 5xx): the batch goes back and is tried again with the next one, up to 10,000 events.
+  let queue = [], sending = null, counts = new Map(), retry = false;
   const seen = new Set();
-  const flush = async () => {
-    if (sending) await sending;
-    if (counts.size) {
-      for (const [k, n] of counts) { const i = k.indexOf("\u0000"); queue.push({ type: "summary", flag: k.slice(0, i), value: JSON.parse(k.slice(i + 1)), n }); }
-      counts = new Map();
+  const send = async () => {
+    for (;;) {
+      if (!retry) { // while Flags is away the counts keep adding up here
+        for (const [k, n] of counts) { const i = k.indexOf("\u0000"); queue.push({ type: "summary", flag: k.slice(0, i), value: JSON.parse(k.slice(i + 1)), n }); }
+        counts = new Map();
+      }
+      const batch = queue.splice(0, 500);
+      if (!batch.length) return;
+      let status = 0;
+      try { status = (await fetch(`${url}/api/v1/events/${path}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ events: batch }), signal: AbortSignal.timeout(timeoutMs) })).status; } catch { /* unreachable */ }
+      retry = !status || status === 429 || status >= 500;
+      if (retry) { queue.unshift(...batch); return; }
+      if (status >= 400) console.warn(`flags: events returned ${status}`);
     }
-    if (!queue.length) return;
-    const batch = queue.splice(0, 500);
-    sending = fetch(`${url}/api/v1/events/${path}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ events: batch }) })
-      .then((r) => { if (!r.ok && r.status !== 429) console.warn(`flags: events returned ${r.status}`); }, () => {}).finally(() => { sending = null; });
-    await sending;
   };
-  const enqueue = (ev) => { if (!events || closed) return; if (queue.length < 10000) queue.push(ev); if (queue.length >= 100) flush(); };
+  const flush = async () => { while (sending) await sending; await (sending = send().finally(() => { sending = null; })); };
+  const enqueue = (ev) => { if (!events || closed) return; if (queue.length < 10000) queue.push(ev); if (queue.length >= 100 && !retry && !sending) flush(); };
   const once = (s) => { if (seen.has(s)) return false; if (seen.size > 50000) seen.clear(); seen.add(s); return true; };
   const run = (k, raw) => {
     const rs = rules, f = rs.flags[k], ctx = normalize(raw), r = evaluateIn(rs, k, ctx), id = ctx.userId;

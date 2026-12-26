@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 namespace VallFlags;
 
-const VERSION = "0.5.2";
+const VERSION = "0.5.3";
 
 /** Stable bucket 0-99 for a flag key and an id (FNV-1a, 32 bit, over UTF-16 code units like JavaScript). */
 function bucket(string $key, string $id): int {
@@ -269,6 +269,7 @@ function fromSnapshot(?array $doc, string $env): array {
 final class Client {
     private array $rules = ["flags" => []];
     private array $queue = [];
+    private bool $retry = false;
     private array $seen = [];
     private array $counts = [];
     private string $project;
@@ -380,21 +381,28 @@ final class Client {
         $this->enqueue($ev);
     }
 
-    /** Send queued events now (also at the end of the request). Only userIds, values and counts leave the process. */
+    /** Send queued events now (also at the end of the request). Only userIds, values and counts leave the process. While Flags is
+     *  away or busy they wait for the next flush() of this process (a worker), up to 10,000. */
     public function flush(): void {
-        foreach ($this->counts as $c => $n) {
-            [$flag, $value] = explode("\0", $c, 2);
-            $this->queue[] = ["type" => "summary", "flag" => $flag, "value" => json_decode($value, true), "n" => $n];
-        }
-        $this->counts = [];
-        while ($this->queue) {
-            $batch = array_splice($this->queue, 0, 500);
-            try {
-                $this->http("POST", $this->url . "/api/v1/events/" . $this->path, ["Content-Type: application/json"], json_encode(["events" => $batch]));
-            } catch (\Throwable $e) {
-                error_log("flags: events not sent: " . $e->getMessage());
-                return;
+        while (true) {
+            if (!$this->retry) {
+                foreach ($this->counts as $c => $n) {
+                    [$flag, $value] = explode("\0", $c, 2);
+                    $this->queue[] = ["type" => "summary", "flag" => $flag, "value" => json_decode($value, true), "n" => $n];
+                }
+                $this->counts = [];
             }
+            $batch = array_splice($this->queue, 0, 500);
+            if (!$batch) return;
+            try {
+                [$status] = $this->http("POST", $this->url . "/api/v1/events/" . $this->path, ["Content-Type: application/json"], json_encode(["events" => $batch]));
+                if ($status >= 400) error_log("flags: events returned $status");
+            } catch (\Throwable $e) {
+                $status = 0;
+                error_log("flags: events not sent: " . $e->getMessage());
+            }
+            $this->retry = $status === 0 || $status === 429 || $status >= 500;
+            if ($this->retry) { $this->queue = [...$batch, ...$this->queue]; return; }
         }
     }
 }

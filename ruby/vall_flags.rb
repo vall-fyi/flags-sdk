@@ -15,7 +15,7 @@ require "uri"
 require "logger"
 
 module VallFlags
-  VERSION = "0.5.2"
+  VERSION = "0.5.3"
   LOG = Logger.new($stderr, progname: "vall_flags")
 
   module_function
@@ -306,7 +306,7 @@ module VallFlags
       @snapshot, @events, @summaries = snapshot, events, summaries
       @rules, @etag = { "flags" => {} }, ""
       @lock, @fetch, @qlock = Mutex.new, Mutex.new, Mutex.new
-      @queue, @seen, @counts, @closed = [], {}, {}, false
+      @queue, @seen, @counts, @closed, @retry = [], {}, {}, false, false
       refresh!
       @threads = [Thread.new { loop { sleep @every; break if @closed; refresh! } },
                   Thread.new { loop { sleep 5; break if @closed; flush } }]
@@ -371,7 +371,7 @@ module VallFlags
     def enqueue(ev)
       return unless @events
       n = @qlock.synchronize { @queue << ev if @queue.length < 10_000; @queue.length }
-      Thread.new { flush } if n >= 100
+      Thread.new { flush } if n >= 100 && !@retry
     end
 
     def once(k)
@@ -423,24 +423,42 @@ module VallFlags
       enqueue(ev)
     end
 
-    # Send queued events now (also every 5 s and on close). Only userIds, values and counts leave the process.
+    # Send queued events now (also every 5 s and on close). Only userIds, values and counts leave the process. While Flags is
+    # away or busy they wait and are tried again, up to 10,000.
     def flush
-      batch = @qlock.synchronize do
-        @counts.each { |(flag, value), n| @queue << { "type" => "summary", "flag" => flag, "value" => JSON.parse(value), "n" => n } }
-        @counts = {}
-        @queue.shift(500)
+      loop do
+        batch = @qlock.synchronize do
+          unless @retry
+            @counts.each { |(flag, value), n| @queue << { "type" => "summary", "flag" => flag, "value" => JSON.parse(value), "n" => n } }
+            @counts = {}
+          end
+          @queue.shift(500)
+        end
+        return if batch.empty?
+        code = post_events(batch)
+        again = code.zero? || code == 429 || code >= 500
+        @qlock.synchronize do
+          @retry = again
+          @queue.unshift(*batch) if again
+        end
+        LOG.warn("flags: events returned #{code}") if code >= 400
+        return if again
       end
-      return if batch.empty?
+    end
+
+    def post_events(batch)
       uri = URI("#{@url}/api/v1/events/#{@path}")
       req = Net::HTTP::Post.new(uri)
       req["Authorization"] = "Bearer #{@key}"
       req["Content-Type"] = "application/json"
       req["User-Agent"] = "vall-flags-ruby/#{VERSION}"
       req.body = JSON.generate({ "events" => batch })
-      http(uri, req)
+      http(uri, req).code.to_i
     rescue StandardError => e
-      LOG.warn("flags: events not sent: #{e.message}")
+      LOG.warn("flags: events not sent, trying again: #{e.message}")
+      0
     end
+    private :post_events
 
     def close
       flush

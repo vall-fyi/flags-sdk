@@ -3,6 +3,14 @@
 All SDKs share one version. JavaScript, Python and Go are also served by Flags (`https://flags.vall.fyi/sdk.js`,
 `/sdk/flags.py`, `/sdk/flags.go`, `/sdk/vall-flags.tgz`); the Go module is tagged `go/vX.Y.Z`.
 
+## 0.5.3 (2026-12-26)
+
+- Exposures and goals wait while Flags restarts, is busy or can't be reached, and are sent again. Until now up to 500 at once
+  were lost. Closing the client sends all of them. In every SDK.
+- Relay: an unreadable address or a client that hangs up half-way ends that request, no longer the relay. **Update if you run it.**
+- JavaScript and relay: a request without an answer is given up after 10 seconds (`timeoutMs`), so a silent server no longer
+  holds up the start or the next refresh.
+
 ## 0.5.2 (2026-12-23)
 
 - `gt`/`lt` rules: a very long run of digits in an attribute no longer takes seconds to check (JavaScript, .NET, Java, PHP,

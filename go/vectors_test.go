@@ -73,6 +73,7 @@ func TestClientSnapshotEvents(t *testing.T) {
 	var mu sync.Mutex
 	var posts []map[string]any
 	var gets []string
+	up := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -80,6 +81,11 @@ func TestClientSnapshotEvents(t *testing.T) {
 			var b struct{ Events []map[string]any }
 			raw, _ := io.ReadAll(r.Body)
 			_ = json.Unmarshal(raw, &b)
+			if !up { // a restart: the events must arrive all the same, once
+				up = true
+				w.WriteHeader(503)
+				return
+			}
 			posts = append(posts, b.Events...)
 			w.WriteHeader(202)
 			return
@@ -107,6 +113,7 @@ func TestClientSnapshotEvents(t *testing.T) {
 	}
 	c.Bool("org-plan", map[string]any{"organization": map[string]any{"plan": "team"}}, false)
 	c.Track("signup", map[string]any{"user": map[string]any{"key": "u5"}})
+	c.Flush()
 	c.Close()
 	mu.Lock()
 	defer mu.Unlock()

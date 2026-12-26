@@ -25,7 +25,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class VallFlags {
-  public static final String VERSION = "0.5.2";
+  public static final String VERSION = "0.5.3";
   private static final Logger LOG = Logger.getLogger("vall_flags");
   private VallFlags() {}
 
@@ -386,6 +386,7 @@ public final class VallFlags {
     private volatile boolean closed = false;
     private final Object fetchLock = new Object(), qlock = new Object();
     private List<Map<String, Object>> queue = new ArrayList<>();
+    private volatile boolean retry;
     private final Set<String> seen = new HashSet<>();
     private Map<String, Integer> counts = new LinkedHashMap<>();
     private Thread listener;
@@ -437,7 +438,7 @@ public final class VallFlags {
       if (!o.events) return;
       int n;
       synchronized (qlock) { if (queue.size() < 10000) queue.add(ev); n = queue.size(); }
-      if (n >= 100) timers.execute(this::flush);
+      if (n >= 100 && !retry) timers.execute(this::flush);
     }
     private boolean once(String k) {
       synchronized (qlock) { if (seen.size() > 50000) seen.clear(); return seen.add(k); }
@@ -475,22 +476,33 @@ public final class VallFlags {
       enqueue(e);
     }
 
-    /** Send queued events now (also every 5 s and on close). Only userIds, values and counts leave the process. */
+    /** Send queued events now (also every 5 s and on close). Only userIds, values and counts leave the process. While Flags is
+     *  away or busy they wait and are tried again, up to 10,000. */
     public void flush() {
-      List<Map<String, Object>> batch;
-      synchronized (qlock) {
-        for (var e : counts.entrySet()) { String[] kv = e.getKey().split("\u0000", 2); queue.add(ev("type", "summary", "flag", kv[0], "value", parseJson(kv[1]), "n", e.getValue())); }
-        counts = new LinkedHashMap<>();
-        if (queue.isEmpty()) return;
-        batch = new ArrayList<>(queue.subList(0, Math.min(500, queue.size())));
-        queue = new ArrayList<>(queue.subList(batch.size(), queue.size()));
-      }
-      try {
-        http.send(req(o.url + "/api/v1/events/" + path).timeout(Duration.ofSeconds(10)).header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(toJson(Map.of("events", batch)))).build(), HttpResponse.BodyHandlers.discarding());
-      } catch (Exception e) {
-        if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-        LOG.warning("flags: events not sent: " + e);
+      while (true) {
+        List<Map<String, Object>> batch;
+        synchronized (qlock) {
+          if (!retry) {
+            for (var e : counts.entrySet()) { String[] kv = e.getKey().split("\u0000", 2); queue.add(ev("type", "summary", "flag", kv[0], "value", parseJson(kv[1]), "n", e.getValue())); }
+            counts = new LinkedHashMap<>();
+          }
+          if (queue.isEmpty()) return;
+          batch = new ArrayList<>(queue.subList(0, Math.min(500, queue.size())));
+          queue = new ArrayList<>(queue.subList(batch.size(), queue.size()));
+        }
+        int status = 0;
+        try {
+          status = http.send(req(o.url + "/api/v1/events/" + path).timeout(Duration.ofSeconds(10)).header("Content-Type", "application/json")
+              .POST(HttpRequest.BodyPublishers.ofString(toJson(Map.of("events", batch)))).build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+          if (status >= 400) LOG.warning("flags: events returned " + status);
+        } catch (Exception e) {
+          if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+          LOG.warning("flags: events not sent: " + e);
+        }
+        synchronized (qlock) {
+          retry = status == 0 || status == 429 || status >= 500;
+          if (retry) { batch.addAll(queue); queue = batch; return; }
+        }
       }
     }
 

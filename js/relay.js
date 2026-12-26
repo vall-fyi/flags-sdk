@@ -10,14 +10,14 @@
 //   import { createRelay } from "./relay.js"; const relay = await createRelay({ key, project, port: 8030 });
 import { createServer } from "node:http";
 
-export async function createRelay({ key, project, url = "https://flags.vall.fyi", port = 8030, host = "0.0.0.0", clientKey = key, refreshMs = 10000, stream = true }) {
+export async function createRelay({ key, project, url = "https://flags.vall.fyi", port = 8030, host = "0.0.0.0", clientKey = key, refreshMs = 10000, stream = true, timeoutMs = 10_000 }) {
   let snap = null, etag = "", closed = false, ctl = null, running = null;
   const subs = new Set(), auth = { authorization: `Bearer ${key}` }, P = encodeURIComponent(project);
   async function refresh() {
     if (running) return running;
     running = (async () => {
       try {
-        const r = await fetch(`${url}/api/v1/snapshots/${P}`, { headers: { ...auth, ...(etag ? { "if-none-match": etag } : {}) } });
+        const r = await fetch(`${url}/api/v1/snapshots/${P}`, { headers: { ...auth, ...(etag ? { "if-none-match": etag } : {}) }, signal: AbortSignal.timeout(timeoutMs) });
         if (r.status === 200) {
           const next = await r.json(), changed = !snap || next.version !== snap.version;
           snap = next; etag = r.headers.get("etag") || "";
@@ -59,8 +59,10 @@ export async function createRelay({ key, project, url = "https://flags.vall.fyi"
     if ((req.headers["if-none-match"] || "").replace(/^W\//, "") === tag) return send(res, 304, null, { etag: tag });
     send(res, 200, doc, { etag: tag, "cache-control": "private, no-cache" });
   };
-  const server = createServer(async (req, res) => {
-    const path = new URL(req.url, "http://relay").pathname;
+  // An odd address or a client that hangs up half-way ends that request, not the relay.
+  const server = createServer((req, res) => { answer(req, res).catch(() => { if (res.headersSent) res.destroy(); else send(res, 400, { error: { code: "bad_request", message: "Unreadable request." } }); }); });
+  async function answer(req, res) {
+    const path = req.url.split("?")[0].replace(/^https?:\/\/[^/]*/i, ""); // some proxies send the whole address
     if (path === "/healthz") return send(res, snap ? 200 : 503, { ok: !!snap, version: snap?.version ?? null });
     if (clientKey && req.headers.authorization !== `Bearer ${clientKey}`) return send(res, 401, { error: { code: "unauthorized", message: "Send the relay key as a Bearer token." } });
     const m = /^\/api\/v1\/(rulesets|stream|events|snapshots)\/([^/]+)(?:\/([^/]+))?$/.exec(path);
@@ -82,12 +84,12 @@ export async function createRelay({ key, project, url = "https://flags.vall.fyi"
       const chunks = [];
       for await (const c of req) { chunks.push(c); if (chunks.reduce((n, x) => n + x.length, 0) > 1_000_000) return send(res, 413, null); }
       try {
-        const r = await fetch(`${url}/api/v1/events/${P}/${encodeURIComponent(env)}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: Buffer.concat(chunks) });
+        const r = await fetch(`${url}/api/v1/events/${P}/${encodeURIComponent(env)}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: Buffer.concat(chunks), signal: AbortSignal.timeout(timeoutMs) });
         return send(res, r.status, await r.json().catch(() => null));
       } catch { return send(res, 502, { error: { code: "upstream", message: "Flags is unreachable; events not sent." } }); }
     }
     send(res, 405, null);
-  });
+  }
   await new Promise((ok) => server.listen(port, host, ok));
   return {
     port: server.address().port,

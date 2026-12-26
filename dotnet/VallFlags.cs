@@ -31,7 +31,7 @@ public sealed record Result(object? Value, string Reason, int Rule = -1, int Spl
 
 public static class Flags
 {
-    public const string Version = "0.5.2";
+    public const string Version = "0.5.3";
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     /// <summary>Stable bucket 0-99 for a flag key and an id (FNV-1a, 32 bit, over UTF-16 code units like JavaScript).</summary>
@@ -343,6 +343,7 @@ public sealed class Client : IDisposable
     volatile Dictionary<string, object?> rules = new() { ["flags"] = new Dictionary<string, object?>() };
     string etag = "";
     List<Dictionary<string, object?>> queue = new();
+    volatile bool retry;
     readonly HashSet<string> seen = new();
     Dictionary<(string, string), int> counts = new();
 
@@ -413,7 +414,7 @@ public sealed class Client : IDisposable
         if (!o.Events) return;
         int n;
         lock (qlock) { if (queue.Count < 10000) queue.Add(ev); n = queue.Count; }
-        if (n >= 100) ThreadPool.QueueUserWorkItem(_ => Flush());
+        if (n >= 100 && !retry) ThreadPool.QueueUserWorkItem(_ => Flush());
     }
     bool Once(string k) { lock (qlock) { if (seen.Count > 50000) seen.Clear(); return seen.Add(k); } }
     static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -452,26 +453,41 @@ public sealed class Client : IDisposable
         Enqueue(e);
     }
 
-    /// <summary>Send queued events now (also every 5 s and on Dispose). Only userIds, values and counts leave the process.</summary>
+    /// <summary>Send queued events now (also every 5 s and on Dispose). Only userIds, values and counts leave the process. While
+    /// Flags is away or busy they wait and are tried again, up to 10,000.</summary>
     public void Flush()
     {
-        List<Dictionary<string, object?>> batch;
-        lock (qlock)
+        while (true)
         {
-            foreach (var ((flag, value), n) in counts) queue.Add(new() { ["type"] = "summary", ["flag"] = flag, ["value"] = Flags.ParseJson(value), ["n"] = n });
-            counts = new();
-            if (queue.Count == 0) return;
-            batch = queue.Take(500).ToList();
-            queue = queue.Skip(batch.Count).ToList();
+            List<Dictionary<string, object?>> batch;
+            lock (qlock)
+            {
+                if (!retry)
+                {
+                    foreach (var ((flag, value), n) in counts) queue.Add(new() { ["type"] = "summary", ["flag"] = flag, ["value"] = Flags.ParseJson(value), ["n"] = n });
+                    counts = new();
+                }
+                if (queue.Count == 0) return;
+                batch = queue.Take(500).ToList();
+                queue = queue.Skip(batch.Count).ToList();
+            }
+            var status = 0;
+            try
+            {
+                using var req = Req(HttpMethod.Post, url + "/api/v1/events/" + path);
+                req.Content = new StringContent(Flags.ToJson(new Dictionary<string, object?> { ["events"] = batch }), Encoding.UTF8, "application/json");
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                using var res = http.Send(req, cts.Token);
+                status = (int)res.StatusCode;
+                if (status >= 400) Console.Error.WriteLine("flags: events returned " + status);
+            }
+            catch (Exception e) { Console.Error.WriteLine("flags: events not sent: " + e.Message); }
+            lock (qlock)
+            {
+                retry = status == 0 || status == 429 || status >= 500;
+                if (retry) { batch.AddRange(queue); queue = batch; return; }
+            }
         }
-        try
-        {
-            using var req = Req(HttpMethod.Post, url + "/api/v1/events/" + path);
-            req.Content = new StringContent(Flags.ToJson(new Dictionary<string, object?> { ["events"] = batch }), Encoding.UTF8, "application/json");
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            http.Send(req, cts.Token).Dispose();
-        }
-        catch (Exception e) { Console.Error.WriteLine("flags: events not sent: " + e.Message); }
     }
 
     public void Dispose()

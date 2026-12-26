@@ -37,3 +37,40 @@ test("relay serves rulesets with ETags, pushes changes, forwards events, needs t
     expect(events.some((e) => e.type === "summary" && e.flag === "v")).toBe(true);
   } finally { await relay.close(); up.stop(true); }
 });
+
+test("an odd address or a client that hangs up ends that request, not the relay", async () => {
+  // Its own process: what used to happen is that it ended.
+  const { connect } = await import("node:net");
+  const up = Bun.serve({ port: 0, fetch: () => Response.json({ version: 1, envs: { prod: { flags: {} } } }) });
+  const p = Bun.spawn(["node", "--input-type=module", "-e", `import { createRelay } from ${JSON.stringify(new URL("../relay.js", import.meta.url).href)};
+    const r = await createRelay({ key: "k", project: "p", url: "http://127.0.0.1:${up.port}", port: 0, host: "127.0.0.1", stream: false }); console.log(r.port);`], { stdout: "pipe", stderr: "ignore" });
+  try {
+    const port = +new TextDecoder().decode((await p.stdout.getReader().read()).value);
+    const raw = (s: string) => new Promise<string>((done) => {
+      const c = connect(port, "127.0.0.1", () => c.write(s)); let got = "";
+      c.on("data", (d) => { got = String(d).split("\r\n")[0]!; c.destroy(); }); c.on("error", () => {}); c.on("close", () => done(got)); setTimeout(() => c.destroy(), 300);
+    });
+    expect(await raw("GET // HTTP/1.1\r\nHost: x\r\n\r\n")).toContain(" 401 ");
+    expect(await raw(`GET http://x/healthz HTTP/1.1\r\nHost: x\r\n\r\n`)).toMatch(/ (200|503) /); // the whole address, as some proxies send it
+    expect(await raw("GET /api/v1/rulesets/%zz/prod HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer k\r\n\r\n")).toContain(" 400 ");
+    await raw('POST /api/v1/events/p/prod HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer k\r\nContent-Length: 500\r\n\r\n{"ev');
+    await Bun.sleep(100);
+    expect((await fetch(`http://127.0.0.1:${port}/healthz`)).status).toBe(200);
+  } finally { p.kill(); up.stop(true); }
+});
+
+test("a server that never answers holds nobody up: the start goes on, and the next refresh gets through", async () => {
+  let hang = true;
+  const up = Bun.serve({ port: 0, fetch: () => hang ? new Promise<Response>(() => {}) : Response.json({ version: 1, envs: { prod: V.rulesets.ruleset }, flags: V.rulesets.ruleset.flags }) });
+  const url = `http://127.0.0.1:${up.port}`, late = Bun.sleep(3000).then(() => { throw new Error("still waiting"); });
+  try {
+    const f: any = await Promise.race([createFlags({ key: "k", project: "p", env: "prod", url, stream: false, events: false, refreshMs: 1e9, timeoutMs: 100 } as any), late]);
+    expect(f.bool("org-plan", {}, true)).toBe(true); // the fallback
+    const relay: any = await Promise.race([createRelay({ key: "k", project: "p", url, port: 0, host: "127.0.0.1", stream: false, refreshMs: 1e9, timeoutMs: 100 } as any), late]);
+    hang = false;
+    await f.refresh(); await relay.refresh();
+    expect(f.bool("org-plan", { organization: { plan: "team" } })).toBe(true);
+    expect(relay.snapshot?.version).toBe(1);
+    await relay.close(); await f.close();
+  } finally { late.catch(() => {}); up.stop(true); }
+});

@@ -34,7 +34,8 @@ type Checks = {
 export function staticFlags(doc: Snapshot | Ruleset, env?: string): Checks & { readonly ruleset: Ruleset };
 export function createFlags(o: { key: string; project: string; env: string; url?: string; refreshMs?: number; stream?: boolean;
   /** false: never send exposures, goals or summaries */ events?: boolean; /** false: don't send evaluation counts */ summaries?: boolean;
-  /** read the project snapshot (from a relay or edge cache at `url`) */ snapshot?: boolean }): Promise<{
+  /** read the project snapshot (from a relay or edge cache at `url`) */ snapshot?: boolean;
+  /** a request without an answer is given up after this long (10000) */ timeoutMs?: number }): Promise<{
   bool(key: string, ctx?: Context, fallback?: boolean): boolean;
   string(key: string, ctx?: Context, fallback?: string): string;
   number(key: string, ctx?: Context, fallback?: number): number;

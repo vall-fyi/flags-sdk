@@ -672,6 +672,7 @@ type Client struct {
 	stream *http.Response
 	evMu   sync.Mutex
 	queue  []Event
+	retry  bool
 	seen   map[string]struct{}
 	counts map[sumKey]int
 }
@@ -806,9 +807,9 @@ func (c *Client) enqueue(ev Event) {
 	if len(c.queue) < 10000 {
 		c.queue = append(c.queue, ev)
 	}
-	n := len(c.queue)
+	full := len(c.queue) >= 100 && !c.retry
 	c.evMu.Unlock()
-	if n >= 100 {
+	if full {
 		go c.Flush()
 	}
 }
@@ -827,30 +828,48 @@ func (c *Client) Track(event string, ctx map[string]any, value ...float64) {
 	c.enqueue(ev)
 }
 
-// Flush sends queued exposures and goals now (also every 5 s and on Close). Only userIds and values are sent.
+// Flush sends queued exposures and goals now (also every 5 s and on Close). Only userIds and values are sent. While Flags is
+// away or busy they wait and are tried again, up to 10,000.
 func (c *Client) Flush() {
-	c.evMu.Lock()
-	for k, n := range c.counts {
-		var v any
-		_ = json.Unmarshal([]byte(k.value), &v)
-		c.queue = append(c.queue, Event{Type: "summary", Flag: k.flag, Value: v, N: n})
-	}
-	c.counts = map[sumKey]int{}
-	batch := c.queue
-	if len(batch) > 500 {
-		batch = batch[:500]
-	}
-	c.queue = c.queue[len(batch):]
-	c.evMu.Unlock()
-	if len(batch) == 0 {
-		return
-	}
-	body, _ := json.Marshal(map[string]any{"events": batch})
-	req, _ := http.NewRequest("POST", c.path("events"), strings.NewReader(string(body)))
-	req.Header.Set("Authorization", "Bearer "+c.o.Key)
-	req.Header.Set("Content-Type", "application/json")
-	if res, err := c.o.HTTPClient.Do(req); err == nil {
-		res.Body.Close()
+	for {
+		c.evMu.Lock()
+		if !c.retry {
+			for k, n := range c.counts {
+				var v any
+				_ = json.Unmarshal([]byte(k.value), &v)
+				c.queue = append(c.queue, Event{Type: "summary", Flag: k.flag, Value: v, N: n})
+			}
+			c.counts = map[sumKey]int{}
+		}
+		n := len(c.queue)
+		if n > 500 {
+			n = 500
+		}
+		batch := append([]Event(nil), c.queue[:n]...)
+		c.queue = c.queue[n:]
+		c.evMu.Unlock()
+		if n == 0 {
+			return
+		}
+		body, _ := json.Marshal(map[string]any{"events": batch})
+		req, _ := http.NewRequest("POST", c.path("events"), strings.NewReader(string(body)))
+		req.Header.Set("Authorization", "Bearer "+c.o.Key)
+		req.Header.Set("Content-Type", "application/json")
+		status := 0
+		if res, err := c.o.HTTPClient.Do(req); err == nil {
+			res.Body.Close()
+			status = res.StatusCode
+		}
+		retry := status == 0 || status == 429 || status >= 500
+		c.evMu.Lock()
+		c.retry = retry
+		if retry {
+			c.queue = append(batch, c.queue...)
+		}
+		c.evMu.Unlock()
+		if retry {
+			return
+		}
 	}
 }
 

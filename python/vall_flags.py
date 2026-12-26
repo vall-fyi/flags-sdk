@@ -347,7 +347,7 @@ class Flags:
         self._stop = threading.Event()
         self._stream = None
         # Experiments: exposures of flags marked "exp" (once per userId and value) and track() goals, sent every 5 s or at 100.
-        self._events, self._queue, self._seen, self._qlock = events, [], set(), threading.Lock()
+        self._events, self._queue, self._retry, self._seen, self._qlock = events, [], False, set(), threading.Lock()
         self.refresh()
         threading.Thread(target=self._poll, daemon=True).start()
         threading.Thread(target=self._send_loop, daemon=True).start()
@@ -406,7 +406,7 @@ class Flags:
             if len(self._queue) < 10000:
                 self._queue.append(ev)
             n = len(self._queue)
-        if n >= 100:
+        if n >= 100 and not self._retry:
             threading.Thread(target=self.flush, daemon=True).start()
 
     def track(self, event, ctx=None, value=None):
@@ -420,20 +420,31 @@ class Flags:
         self._enqueue(ev)
 
     def flush(self):
-        """Send queued exposures and goals now (only userIds and values leave the process)."""
-        with self._qlock:
-            for (flag, value), n in self._counts.items():
-                self._queue.append({"type": "summary", "flag": flag, "value": json.loads(value), "n": n})
-            self._counts = {}
-            batch, self._queue = self._queue[:500], self._queue[500:]
-        if not batch:
-            return
-        req = urllib.request.Request("%s/api/v1/events/%s" % (self._url, self._path), data=json.dumps({"events": batch}).encode(), method="POST",
-                                     headers={"Authorization": "Bearer " + self._key, "Content-Type": "application/json", "User-Agent": "vall-flags-python/0.5"})
-        try:
-            urllib.request.urlopen(req, timeout=10).close()
-        except Exception as e:
-            log.warning("flags: events not sent: %s", e)
+        """Send queued exposures and goals now (only userIds and values leave the process). While Flags is away or busy they
+        wait and are tried again every 5 s, up to 10,000."""
+        while True:
+            with self._qlock:
+                if not self._retry:
+                    for (flag, value), n in self._counts.items():
+                        self._queue.append({"type": "summary", "flag": flag, "value": json.loads(value), "n": n})
+                    self._counts = {}
+                batch, self._queue = self._queue[:500], self._queue[500:]
+            if not batch:
+                return
+            req = urllib.request.Request("%s/api/v1/events/%s" % (self._url, self._path), data=json.dumps({"events": batch}).encode(), method="POST",
+                                         headers={"Authorization": "Bearer " + self._key, "Content-Type": "application/json", "User-Agent": "vall-flags-python/0.5"})
+            retry = False
+            try:
+                urllib.request.urlopen(req, timeout=10).close()
+            except Exception as e:
+                code = getattr(e, "code", 0)
+                retry = code == 0 or code == 429 or code >= 500
+                log.warning("flags: events not sent%s: %s", ", trying again" if retry else "", e)
+            with self._qlock:
+                self._retry = retry
+                if retry:
+                    self._queue = batch + self._queue
+                    return
 
     def close(self):
         self.flush()

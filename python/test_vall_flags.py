@@ -24,7 +24,7 @@ for c in RS["cases"]:
 
 # The client against a local server: snapshot, holdout events (once), exposures and summaries.
 import http.server, threading
-posts, gets = [], []
+posts, gets, up = [], [], False
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
@@ -32,8 +32,11 @@ class H(http.server.BaseHTTPRequestHandler):
         body = json.dumps({"project": "p", "version": "1", "envs": {"prod": RS["ruleset"]}}).encode()
         self.send_response(200); self.send_header("ETag", '"1"'); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_POST(self):
-        posts.extend(json.loads(self.rfile.read(int(self.headers["Content-Length"])))["events"])
-        self.send_response(202); self.send_header("Content-Length", "0"); self.end_headers()
+        global up
+        events = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["events"]
+        if up: posts.extend(events)
+        self.send_response(202 if up else 503); up = True  # the first meets a restart: its events must arrive all the same, once
+        self.send_header("Content-Length", "0"); self.end_headers()
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 cl = vf.Flags("k", "p", "prod", url="http://127.0.0.1:%d" % srv.server_address[1], stream=False, refresh=1e9, snapshot=True)
@@ -43,13 +46,13 @@ for _ in range(3):
     cl.string("exp-copy", held["ctx"]); cl.string("exp-copy", inexp["ctx"])
 cl.bool("org-plan", {"organization": {"plan": "team"}})
 cl.track("signup", {"user": {"key": "u5"}})
-cl.close(); srv.shutdown()
+cl.flush(); cl.close(); srv.shutdown()
 by = lambda t: [p for p in posts if p["type"] == t]
 checks = [
     (gets[:1] == ["/api/v1/snapshots/p"], "reads the snapshot"),
     ([p["userId"] for p in by("holdout")] == [held["ctx"]["user"]["key"]], "holdout event once"),
     ([(p["flag"], p["userId"]) for p in by("exposure")] == [("exp-copy", inexp["ctx"]["user"]["key"])], "one exposure"),
-    (by("track") and by("track")[0]["userId"] == "u5", "track with a nested context"),
+    (len(by("track")) == 1 and by("track")[0]["userId"] == "u5", "track with a nested context"),
     (sum(p["n"] for p in by("summary") if p["flag"] == "exp-copy") == 6 and any(p["flag"] == "org-plan" and p["value"] is True and p["n"] == 1 for p in by("summary")), "summaries"),
 ]
 for good, what in checks:

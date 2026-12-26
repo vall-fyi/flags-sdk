@@ -90,3 +90,31 @@ test("gt/lt: a long run of digits doesn't hold the app, and the number grammar i
     if (OPS.gt(s, ["-1e999"]) || OPS.lt(s, ["1e999"])) { if (!old.test(s)) throw new Error(JSON.stringify(s)); } else if (old.test(s)) throw new Error(JSON.stringify(s));
   }
 });
+
+test("events wait while Flags is away and arrive once; a refused key doesn't try forever", async () => {
+  const real = globalThis.fetch, got: any[] = [];
+  let status = 503, tries = 0;
+  globalThis.fetch = (async (_: string, o: any) => {
+    if (o?.method !== "POST") return Response.json({ flags: { x: { key: "x", on: true, rollout: 100, value: true, default: false, rules: [] } } });
+    tries++;
+    if (!status) throw new Error("unreachable");
+    if (status === 202) got.push(...JSON.parse(o.body).events);
+    return new Response("{}", { status });
+  }) as any;
+  try {
+    const f = await createFlags({ key: "k", project: "p", env: "e", stream: false, refreshMs: 1e9 });
+    for (let i = 0; i < 700; i++) { f.bool("x"); f.track("signup", { userId: `u${i}` }); }
+    await f.flush(); const before = tries;
+    for (let i = 700; i < 1200; i++) { f.bool("x"); f.track("signup", { userId: `u${i}` }); }
+    await Bun.sleep(5); expect(tries).toBe(before); // away: not one try per event
+    status = 0; await f.flush(); expect(got).toEqual([]);
+    status = 202; await f.flush();
+    const goals = got.filter((e) => e.type === "track").map((e) => e.userId);
+    expect(goals).toEqual(Array.from({ length: 1200 }, (_, i) => `u${i}`));
+    expect(got.filter((e) => e.type === "summary").reduce((n, e) => n + e.n, 0)).toBe(1200);
+    status = 401; f.track("signup", { userId: "gone" }); await f.flush();
+    status = 202; await f.flush(); expect(got.some((e) => e.userId === "gone")).toBe(false);
+    for (let i = 0; i < 1300; i++) f.track("late", { userId: `l${i}` });
+    await f.close(); expect(got.filter((e) => e.event === "late").length).toBe(1300); // all of them, not the first 500
+  } finally { globalThis.fetch = real; }
+});

@@ -41,6 +41,8 @@ class VallFlagsClient(
     private val subs = CopyOnWriteArraySet<(Map<String, Any?>) -> Unit>()
     private var listener: Thread? = null
 
+    private class Refused(message: String) : Exception(message)
+
     private fun post(path: String, body: Map<String, Any?>): Map<String, Any?> {
         val c = URL("$base/$path").openConnection() as HttpURLConnection
         try {
@@ -49,9 +51,11 @@ class VallFlagsClient(
             c.readTimeout = 10_000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "text/plain")
-            c.setRequestProperty("User-Agent", "vall-flags-kotlin/0.5.2")
+            c.setRequestProperty("User-Agent", "vall-flags-kotlin/0.5.3")
             c.outputStream.use { it.write(Json.write(body).toByteArray()) }
-            if (c.responseCode !in 200..299) throw IllegalStateException("flags: $path returned ${c.responseCode}")
+            val s = c.responseCode
+            if (s in 400..499 && s != 429) throw Refused("flags: $path returned $s")
+            if (s !in 200..299) throw IllegalStateException("flags: $path returned $s")
             @Suppress("UNCHECKED_CAST")
             return Json.parse(c.inputStream.bufferedReader().readText()) as? Map<String, Any?> ?: emptyMap()
         } finally {
@@ -79,6 +83,7 @@ class VallFlagsClient(
             values = flags
             stale = false
             subs.forEach { it(flags) }
+            sendGoals()
         } catch (e: Exception) {
             stale = true
             System.err.println("flags: keeping the last values: ${e.message}")
@@ -142,7 +147,22 @@ class VallFlagsClient(
         val uid = if (id is Double && id == Math.floor(id)) id.toLong().toString() else id.toString()
         val ev = mutableMapOf<String, Any?>("type" to "track", "event" to event, "userId" to uid)
         if (value != null) ev["value"] = value
-        return executor.submit { try { post("events", mapOf("events" to listOf(ev))) } catch (_: Exception) {} }
+        synchronized(goals) { if (goals.size < 1000) goals.add(ev) }
+        return executor.submit { sendGoals() }
+    }
+
+    // Goals the server didn't take (no connection, a restart) wait here and go with the next one or the next read of the values.
+    private val goals = ArrayDeque<Map<String, Any?>>()
+    private fun sendGoals() {
+        while (true) {
+            val batch = synchronized(goals) { List(minOf(50, goals.size)) { goals.removeFirst() } }
+            if (batch.isEmpty()) return
+            try { post("events", mapOf("events" to batch)) } catch (_: Refused) {} catch (_: Exception) {
+                synchronized(goals) { goals.addAll(0, batch) }
+                stale = true
+                return
+            }
+        }
     }
 
     fun close() {

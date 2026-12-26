@@ -63,6 +63,8 @@ public final class VallFlagsClient: @unchecked Sendable {
   private var context: [String: FlagValue]
   private var seq = 0
   private var stale = false
+  private var goals: [FlagValue] = []
+  private struct Refused: Error {}
   private var subs: [UUID: ([String: FlagValue]) -> Void] = [:]
   private var streamTask: Task<Void, Never>?
   private func sync<T>(_ body: () throws -> T) rethrows -> T { lock.lock(); defer { lock.unlock() }; return try body() }
@@ -89,10 +91,14 @@ public final class VallFlagsClient: @unchecked Sendable {
     var r = URLRequest(url: base.appendingPathComponent(path))
     r.httpMethod = "POST"
     r.setValue("text/plain", forHTTPHeaderField: "Content-Type")
-    r.setValue("vall-flags-swift/0.5.2", forHTTPHeaderField: "User-Agent")
+    r.setValue("vall-flags-swift/0.5.3", forHTTPHeaderField: "User-Agent")
     r.httpBody = try JSONEncoder().encode(body)
     r.timeoutInterval = 10
     let (data, res) = try await session.data(for: r)
+    if let s = (res as? HTTPURLResponse)?.statusCode, (400..<500).contains(s), s != 429 {
+      NSLog("flags: %@ returned %d", path, s)
+      throw Refused()
+    }
     guard let h = res as? HTTPURLResponse, (200..<300).contains(h.statusCode) else {
       throw URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: "flags: \(path) returned \((res as? HTTPURLResponse)?.statusCode ?? 0)"])
     }
@@ -113,6 +119,7 @@ public final class VallFlagsClient: @unchecked Sendable {
         return Array(self.subs.values)
       }
       subs?.forEach { $0(flags) }
+      await sendGoals()
     } catch {
       sync { stale = true }
       NSLog("flags: keeping the last values: %@", error.localizedDescription)
@@ -192,7 +199,20 @@ public final class VallFlagsClient: @unchecked Sendable {
     }
     var ev: [String: FlagValue] = ["type": "track", "event": .string(event), "userId": .string(uid)]
     if let value { ev["value"] = .number(value) }
-    _ = try? await post("events", ["events": [.object(ev)]])
+    sync { if goals.count < 1000 { goals.append(.object(ev)) } }
+    await sendGoals()
+  }
+
+  // Goals the server didn't take (no connection, a restart) wait and go with the next one or the next read of the values.
+  private func sendGoals() async {
+    while true {
+      let batch: [FlagValue] = sync { let b = Array(goals.prefix(50)); goals.removeFirst(b.count); return b }
+      if batch.isEmpty { return }
+      do { _ = try await post("events", ["events": .array(batch)]) } catch is Refused {} catch {
+        sync { goals.insert(contentsOf: batch, at: 0); stale = true }
+        return
+      }
+    }
   }
 
   public func close() { streamTask?.cancel() }
