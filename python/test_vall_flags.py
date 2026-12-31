@@ -45,14 +45,14 @@ inexp = next(c for c in RS["cases"] if c["flag"] == "exp-copy" and c["expect"]["
 for _ in range(3):
     cl.string("exp-copy", held["ctx"]); cl.string("exp-copy", inexp["ctx"])
 cl.bool("org-plan", {"organization": {"plan": "team"}})
-cl.track("signup", {"user": {"key": "u5"}})
+cl.track("signup", {"user": {"key": "u5"}}, float("nan"))
 cl.flush(); cl.close(); srv.shutdown()
 by = lambda t: [p for p in posts if p["type"] == t]
 checks = [
     (gets[:1] == ["/api/v1/snapshots/p"], "reads the snapshot"),
     ([p["userId"] for p in by("holdout")] == [held["ctx"]["user"]["key"]], "holdout event once"),
     ([(p["flag"], p["userId"]) for p in by("exposure")] == [("exp-copy", inexp["ctx"]["user"]["key"])], "one exposure"),
-    (len(by("track")) == 1 and by("track")[0]["userId"] == "u5", "track with a nested context"),
+    (len(by("track")) == 1 and by("track")[0]["userId"] == "u5" and "value" not in by("track")[0], "track with a nested context; NaN is no value"),
     (sum(p["n"] for p in by("summary") if p["flag"] == "exp-copy") == 6 and any(p["flag"] == "org-plan" and p["value"] is True and p["n"] == 1 for p in by("summary")), "summaries"),
 ]
 for good, what in checks:

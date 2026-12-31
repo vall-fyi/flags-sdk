@@ -15,7 +15,7 @@ require "uri"
 require "logger"
 
 module VallFlags
-  VERSION = "0.5.3"
+  VERSION = "0.5.4"
   LOG = Logger.new($stderr, progname: "vall_flags")
 
   module_function
@@ -419,7 +419,7 @@ module VallFlags
       id = VallFlags.normalize(ctx || {})["userId"]
       return unless VallFlags.present?(id)
       ev = { "type" => "track", "event" => event.to_s, "userId" => VallFlags.str(id), "ts" => (Time.now.to_f * 1000).to_i }
-      ev["value"] = value.to_f unless value.nil?
+      ev["value"] = value.to_f if value && value.to_f.finite? # JSON has no NaN: it would hold up every event behind it
       enqueue(ev)
     end
 

@@ -25,7 +25,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class VallFlags {
-  public static final String VERSION = "0.5.3";
+  public static final String VERSION = "0.5.4";
   private static final Logger LOG = Logger.getLogger("vall_flags");
   private VallFlags() {}
 

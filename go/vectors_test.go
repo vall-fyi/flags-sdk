@@ -4,6 +4,7 @@ package flags
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -198,5 +199,31 @@ func TestVectors(t *testing.T) {
 	}
 	if n != v.Rollout.Expect {
 		t.Errorf("rollout %d != %d", n, v.Rollout.Expect)
+	}
+}
+
+type plan string
+
+// A user id is often a uint64 or an int32 in Go, and a plan its own type: they count like an int and a string.
+func TestAttributeKinds(t *testing.T) {
+	for _, v := range []any{uint64(42), uint(42), int32(42), int8(42), json.Number("42")} {
+		if s, ok := scalarStr(v); !ok || s != "42" {
+			t.Errorf("%T: %q %v", v, s, ok)
+		}
+	}
+	if s, ok := scalarStr(plan("pro")); !ok || s != "pro" {
+		t.Errorf("plan: %q %v", s, ok)
+	}
+	if _, ok := scalarStr([]string{"a"}); ok {
+		t.Error("a slice is not a scalar")
+	}
+}
+
+// JSON has no NaN: one such value would lose every event sent with it.
+func TestTrackNaN(t *testing.T) {
+	c := &Client{}
+	c.Track("signup", map[string]any{"userId": "u1"}, math.NaN())
+	if _, err := json.Marshal(c.queue); err != nil || len(c.queue) != 1 {
+		t.Errorf("%d queued, %v", len(c.queue), err)
 	}
 }

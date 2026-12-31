@@ -51,7 +51,7 @@ class VallFlagsClient(
             c.readTimeout = 10_000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "text/plain")
-            c.setRequestProperty("User-Agent", "vall-flags-kotlin/0.5.3")
+            c.setRequestProperty("User-Agent", "vall-flags-kotlin/0.5.4")
             c.outputStream.use { it.write(Json.write(body).toByteArray()) }
             val s = c.responseCode
             if (s in 400..499 && s != 429) throw Refused("flags: $path returned $s")
@@ -146,7 +146,7 @@ class VallFlagsClient(
         val id = userId() ?: return null
         val uid = if (id is Double && id == Math.floor(id)) id.toLong().toString() else id.toString()
         val ev = mutableMapOf<String, Any?>("type" to "track", "event" to event, "userId" to uid)
-        if (value != null) ev["value"] = value
+        if (value != null && value.isFinite()) ev["value"] = value
         synchronized(goals) { if (goals.size < 1000) goals.add(ev) }
         return executor.submit { sendGoals() }
     }

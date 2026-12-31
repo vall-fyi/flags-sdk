@@ -3,6 +3,16 @@
 All SDKs share one version. JavaScript, Python and Go are also served by Flags (`https://flags.vall.fyi/sdk.js`,
 `/sdk/flags.py`, `/sdk/flags.go`, `/sdk/vall-flags.tgz`); the Go module is tagged `go/vX.Y.Z`.
 
+## 0.5.4 (2026-12-31)
+
+- Go, Python, Ruby, PHP, .NET, Kotlin and Swift: a goal value that isn't a number (NaN, infinity) no longer holds up or loses the
+  events sent with it. **Update if you send goal values.**
+- PHP: an answer that arrives cut off no longer replaces the flags it has; while Flags is away the next try comes after the refresh
+  time, not with every request.
+- Go: a user id that is a `uint64` or `int32`, and an attribute of your own string type, count like any other.
+- .NET: the example at the top of the file compiles when copied.
+- JavaScript and Java: no change in the code. The npm package has a README now.
+
 ## 0.5.3 (2026-12-26)
 
 - Exposures and goals wait while Flags restarts, is busy or can't be reached, and are sent again. Until now up to 500 at once

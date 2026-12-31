@@ -415,7 +415,7 @@ class Flags:
         if not _str(uid):
             return
         ev = {"type": "track", "event": str(event), "userId": _str(uid), "ts": int(time.time() * 1000)}
-        if value is not None:
+        if value is not None and math.isfinite(float(value)):  # JSON has no NaN: the whole batch would be lost
             ev["value"] = float(value)
         self._enqueue(ev)
 

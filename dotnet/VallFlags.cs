@@ -2,8 +2,8 @@
 // Download: curl -o VallFlags.cs https://flags.vall.fyi/sdk/dotnet/VallFlags.cs   (namespace VallFlags)
 //
 //   using var flags = new VallFlags.Client(new() { Key = Environment.GetEnvironmentVariable("VALL_FLAGS_API_KEY")!, Project = "shop", Env = "prod" });
-//   if (flags.Bool("new-checkout", new() { ["userId"] = "u_42", ["plan"] = "pro" })) { … }
-//   flags.Bool("new-checkout", new() { ["user"] = new Dictionary<string, object?> { ["key"] = "u_42" } }); // multi-context
+//   if (flags.Bool("new-checkout", new Dictionary<string, object?> { ["userId"] = "u_42", ["plan"] = "pro" })) { … }
+//   flags.Bool("new-checkout", new Dictionary<string, object?> { ["user"] = new Dictionary<string, object?> { ["key"] = "u_42" } }); // multi-context
 //
 // The ruleset is downloaded once, refreshed on push (server-sent events) and every 30 s (ETag). Checks never make a network
 // call; context attributes never leave your process (experiments send userIds and values, summaries send counts). If Flags
@@ -31,7 +31,7 @@ public sealed record Result(object? Value, string Reason, int Rule = -1, int Spl
 
 public static class Flags
 {
-    public const string Version = "0.5.3";
+    public const string Version = "0.5.4";
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     /// <summary>Stable bucket 0-99 for a flag key and an id (FNV-1a, 32 bit, over UTF-16 code units like JavaScript).</summary>
@@ -449,7 +449,7 @@ public sealed class Client : IDisposable
         Flags.Normalize(ctx).TryGetValue("userId", out var id);
         if (!Flags.Present(id)) return;
         var e = new Dictionary<string, object?> { ["type"] = "track", ["event"] = ev, ["userId"] = Flags.Str(id), ["ts"] = Now() };
-        if (value != null) e["value"] = value;
+        if (value is double x && double.IsFinite(x)) e["value"] = x; // JSON has no NaN: it would hold up every event behind it
         Enqueue(e);
     }
 

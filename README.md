@@ -24,19 +24,19 @@ The server SDKs evaluate against the same test vectors (`testdata/vectors.json`)
 
 ## Get a key
 
-Create an SDK key at [flags.vall.fyi/tokens](https://flags.vall.fyi/tokens), or reuse your app's
-[Env token](https://env.vall.fyi/tokens) (read-only in Flags, same project/environment limits). Put it in your server's
+Create an SDK key at [Flags → Settings → API keys](https://flags.vall.fyi/settings/api-keys), or reuse your app's
+[Env API key](https://env.vall.fyi/settings/api-keys) (read-only in Flags, same project/environment limits). Put it in your server's
 environment as `VALL_FLAGS_KEY`. It's secret: never ship it to browsers.
 
 ## JavaScript / TypeScript
 
 ```sh
-npm i https://flags.vall.fyi/sdk/vall-flags.tgz   # the npm tarball is served from flags.vall.fyi
+npm i @vall.fyi/flags
 # or a single file: curl -o flags.js https://flags.vall.fyi/sdk.js
 ```
 
-`@vall.fyi/flags` isn't on the npm registry; the tarball at `https://flags.vall.fyi/sdk/vall-flags.tgz` is built from
-[`js/`](js) and always matches the live server.
+The package is built from [`js/`](js). The same code is at `https://flags.vall.fyi/sdk/vall-flags.tgz`, which always matches
+the live server.
 
 ```js
 import { createFlags } from "@vall.fyi/flags";

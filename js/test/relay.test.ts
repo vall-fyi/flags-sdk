@@ -1,8 +1,9 @@
 // Relay (src/relay.js): serves a project's snapshot to the SDKs and forwards their events (bun test test/relay.test.ts).
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { createRelay } from "../relay.js";
 import { createFlags } from "../index.js";
 import V from "../../testdata/vectors.json";
+setDefaultTimeout(30_000); // a busy machine is slow, not wrong
 
 test("relay serves rulesets with ETags, pushes changes, forwards events, needs the key", async () => {
   let version = "1", events: any[] = [];

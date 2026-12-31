@@ -91,7 +91,7 @@ public final class VallFlagsClient: @unchecked Sendable {
     var r = URLRequest(url: base.appendingPathComponent(path))
     r.httpMethod = "POST"
     r.setValue("text/plain", forHTTPHeaderField: "Content-Type")
-    r.setValue("vall-flags-swift/0.5.3", forHTTPHeaderField: "User-Agent")
+    r.setValue("vall-flags-swift/0.5.4", forHTTPHeaderField: "User-Agent")
     r.httpBody = try JSONEncoder().encode(body)
     r.timeoutInterval = 10
     let (data, res) = try await session.data(for: r)
@@ -198,7 +198,7 @@ public final class VallFlagsClient: @unchecked Sendable {
     default: return
     }
     var ev: [String: FlagValue] = ["type": "track", "event": .string(event), "userId": .string(uid)]
-    if let value { ev["value"] = .number(value) }
+    if let value, value.isFinite { ev["value"] = .number(value) }
     sync { if goals.count < 1000 { goals.append(.object(ev)) } }
     await sendGoals()
   }

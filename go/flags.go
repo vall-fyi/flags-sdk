@@ -217,6 +217,18 @@ func scalarStr(v any) (string, bool) {
 		}
 		return jsNum(f)
 	}
+	switch rv := reflect.ValueOf(v); rv.Kind() { // other sizes and your own types: uint64, int32, type Plan string
+	case reflect.String:
+		return rv.String(), true
+	case reflect.Bool:
+		return strconv.FormatBool(rv.Bool()), true
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return jsNum(float64(rv.Int()))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return jsNum(float64(rv.Uint()))
+	case reflect.Float32, reflect.Float64:
+		return jsNum(rv.Float())
+	}
 	return "", false
 }
 
@@ -822,7 +834,7 @@ func (c *Client) Track(event string, ctx map[string]any, value ...float64) {
 		return
 	}
 	ev := Event{Type: "track", Event: event, UserID: str(id), TS: time.Now().UnixMilli()}
-	if len(value) > 0 {
+	if len(value) > 0 && !math.IsNaN(value[0]) && !math.IsInf(value[0], 0) { // JSON has no NaN: the whole batch would be lost
 		ev.Value = value[0]
 	}
 	c.enqueue(ev)

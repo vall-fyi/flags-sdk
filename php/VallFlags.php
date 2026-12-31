@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 namespace VallFlags;
 
-const VERSION = "0.5.3";
+const VERSION = "0.5.4";
 
 /** Stable bucket 0-99 for a flag key and an id (FNV-1a, 32 bit, over UTF-16 code units like JavaScript). */
 function bucket(string $key, string $id): int {
@@ -323,13 +323,14 @@ final class Client {
         try {
             $src = $this->url . "/api/v1/" . ($this->snapshot ? "snapshots/" . $this->project : "rulesets/" . $this->path);
             [$status, $h, $body] = $this->http("GET", $src, $etag !== "" ? ["If-None-Match: " . $etag] : []);
-            if ($status === 200) { $this->rules = fromSnapshot(json_decode($body, true), $this->env); $etag = $h["etag"] ?? ""; }
-            elseif ($status !== 304) { error_log("flags: ruleset fetch returned $status, keeping the last one"); return; }
-            $tmp = $this->cacheFile() . "." . getmypid();
-            if (@file_put_contents($tmp, json_encode(["rules" => $this->rules, "etag" => $etag, "at" => time()])) !== false) @rename($tmp, $this->cacheFile());
+            if ($status === 200) { $this->rules = fromSnapshot(json_decode($body, true, 512, JSON_THROW_ON_ERROR), $this->env); $etag = $h["etag"] ?? ""; }
+            elseif ($status !== 304) error_log("flags: ruleset fetch returned $status, keeping the last one");
         } catch (\Throwable $e) {
             error_log("flags: ruleset fetch failed, keeping the last one: " . $e->getMessage());
         }
+        // also after a failure: the next try is in `refresh` seconds, not in every request (each would wait up to 10 s for it)
+        $tmp = $this->cacheFile() . "." . getmypid();
+        if (@file_put_contents($tmp, json_encode(["rules" => $this->rules, "etag" => $etag, "at" => time()])) !== false) @rename($tmp, $this->cacheFile());
     }
 
     public function ruleset(): array { return $this->rules; }
@@ -377,7 +378,7 @@ final class Client {
         $id = normalize($ctx)["userId"] ?? null;
         if (!present($id)) return;
         $ev = ["type" => "track", "event" => $event, "userId" => str($id), "ts" => (int)(microtime(true) * 1000)];
-        if ($value !== null) $ev["value"] = (float)$value;
+        if ($value !== null && is_finite((float)$value)) $ev["value"] = (float)$value;
         $this->enqueue($ev);
     }
 
@@ -395,7 +396,7 @@ final class Client {
             $batch = array_splice($this->queue, 0, 500);
             if (!$batch) return;
             try {
-                [$status] = $this->http("POST", $this->url . "/api/v1/events/" . $this->path, ["Content-Type: application/json"], json_encode(["events" => $batch]));
+                [$status] = $this->http("POST", $this->url . "/api/v1/events/" . $this->path, ["Content-Type: application/json"], json_encode(["events" => $batch], JSON_INVALID_UTF8_SUBSTITUTE));
                 if ($status >= 400) error_log("flags: events returned $status");
             } catch (\Throwable $e) {
                 $status = 0;
